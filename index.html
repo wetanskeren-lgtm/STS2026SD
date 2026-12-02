@@ -2185,6 +2185,56 @@ service cloud.firestore {
     </div>
   </header>
 
+  <!-- TEKS BERJALAN: NAMA SEKOLAH TERDAFTAR (otomatis dari data sekolah) -->
+  <style id="sas-sekolah-berjalan">
+  body #pH .sch-ticker{position:relative;z-index:5;display:flex;align-items:stretch;margin:10px 20px 18px;border:1px solid rgba(255,255,255,.34);border-radius:16px;background:linear-gradient(180deg,rgba(255,255,255,.14),rgba(255,255,255,.05));backdrop-filter:blur(10px);-webkit-backdrop-filter:blur(10px);box-shadow:0 0 26px -6px rgba(233,196,106,.65);overflow:hidden}
+  body #pH .sch-ticker-label{flex:0 0 auto;display:flex;align-items:center;gap:8px;padding:0 16px;font-family:'Plus Jakarta Sans',sans-serif;font-size:14px;font-weight:800;color:#2a1c00;background:linear-gradient(160deg,#f6d365,#d9a62e);white-space:nowrap;position:relative;z-index:3;box-shadow:6px 0 14px rgba(0,0,0,.25)}
+  body #pH .sch-ticker-view{flex:1 1 auto;min-width:0;overflow:hidden;position:relative;padding:11px 0}
+  body #pH .sch-ticker-view::after{content:"";position:absolute;top:0;bottom:0;right:0;width:40px;background:linear-gradient(270deg,#0a2658,rgba(10,38,88,0));pointer-events:none;z-index:2}
+  body #pH .sch-ticker-track{display:flex;align-items:center;width:max-content;white-space:nowrap;will-change:transform;animation:schTickerMove var(--dur,40s) linear infinite}
+  body #pH .sch-ticker:hover .sch-ticker-track{animation-play-state:paused}
+  body #pH .sch-ticker-item{display:inline-flex;align-items:center;padding:0 22px;font-family:'Plus Jakarta Sans',sans-serif;font-size:15px;font-weight:700;color:#eaf1ff}
+  body #pH .sch-ticker-sep{color:#f0cf7a;font-size:14px}
+  body #pH .sch-ticker-empty{padding:0 22px;font-family:'Plus Jakarta Sans',sans-serif;font-size:14px;font-weight:600;color:#b9c9ea}
+  @keyframes schTickerMove{from{transform:translateX(0)}to{transform:translateX(-50%)}}
+  @media(max-width:1100px){body #pH .sch-ticker{margin-bottom:0}}@media(max-width:640px){body #pH .sch-ticker{margin:8px 10px 0}body #pH .sch-ticker-label{padding:0 10px;font-size:12px}body #pH .sch-ticker-item{font-size:13px;padding:0 16px}}
+  </style>
+  <div class="sch-ticker" id="schoolTicker" aria-label="Sekolah terdaftar">
+    <div class="sch-ticker-label"><i class="fas fa-school"></i><span>Sekolah Terdaftar</span></div>
+    <div class="sch-ticker-view" id="schoolTickerView"><span class="sch-ticker-empty">Memuat daftar sekolah…</span></div>
+  </div>
+  <script>
+  (function(){
+    var view=document.getElementById('schoolTickerView'),last=0,tries=0;
+    function esc(t){return String(t).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+    function render(names){
+      if(!names.length){view.innerHTML='<span class="sch-ticker-empty">Belum ada sekolah terdaftar</span>';return;}
+      var one=names.map(function(n){return '<span class="sch-ticker-item">'+esc(n)+'</span><span class="sch-ticker-sep">✦</span>';}).join('');
+      var chars=names.join('').length;
+      view.innerHTML='<div class="sch-ticker-track" style="--dur:'+Math.max(20,Math.round(chars*0.28))+'s">'+one+one+'</div>';
+    }
+    async function load(){
+      last=Date.now();
+      try{
+        if(typeof db==='undefined'||!db)throw new Error('db belum siap');
+        var snap=await db.collection('schools').where('isPusat','==',false).get();
+        var names=snap.docs.map(function(d){return d.data()||{};})
+          .filter(function(x){return x.nama&&!x.isPusat&&String(x.nama).toUpperCase()!=='PUSAT';})
+          .map(function(x){return String(x.nama).trim();})
+          .sort(function(a,b){return a.localeCompare(b,'id');});
+        render(names);tries=0;
+      }catch(e){
+        if(++tries<=5)setTimeout(load,3000);
+        else view.innerHTML='<span class="sch-ticker-empty">Daftar sekolah belum dapat dimuat</span>';
+      }
+    }
+    window.addEventListener('load',function(){setTimeout(load,600);});
+    var pH=document.getElementById('pH');
+    if(pH&&window.MutationObserver)new MutationObserver(function(){if(pH.classList.contains('on')&&Date.now()-last>15000)load();}).observe(pH,{attributes:true,attributeFilter:['class']});
+  })();
+  </script>
+
+
   <!-- AREA KARTU UTAMA -->
   <main class="home-content">
     <div class="sas-hero"><img class="sas-hero-logo" alt="Logo Gugus IV Cempaka" width="168" height="168" decoding="async"><h1>Sumatif Akhir Semester 2026</h1><h2 class="sas-sub">Gugus IV Akhir Semester 2026</h2><p>Gugus IV Cempaka - Kecamatan Majalengka</p></div>
