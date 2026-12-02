@@ -96,6 +96,7 @@ function sasRtdbFirestore(baseFn){
   };
 }
 const backupDb=sasRtdbFirestore(function(){return sasFirebaseConfig.databaseURL;});
+try{if(!localStorage.getItem('sas2026_fresh_v1')){Object.keys(localStorage).forEach(function(k){if(k.indexOf('ujian_')===0)localStorage.removeItem(k);});localStorage.setItem('sas2026_fresh_v1','1');}}catch(_e){}
 let db=backupDb;
 const dbBackup=backupDb;
 const BACKUP_RTDB_URL=sasFirebaseConfig.databaseURL;
@@ -151,6 +152,10 @@ async function legacyGetSchool(npsn){
   }
   return null;
 }
+/* Hanya IDENTITAS yang dibawa dari server lama. Field terkait soal/jawaban/nilai/koreksi/status ujian dibuang. */
+const SAS_DROP_RE=/ujian|exam|soal|jawab|answer|nilai|score|skor|hasil|result|remedial|susulan|koreksi|kunci|key|draft|submit|status|done|selesai|mapel|essay|uraian|pg|jadwal|schedule/i;
+function sasIdentityOnly(o){const r={};Object.keys(o||{}).forEach(function(k){if(!SAS_DROP_RE.test(k))r[k]=o[k];});return r;}
+const SAS_SHOW_LEGACY_SOAL=false; /* true = tampilkan opsi unduh soal lama di panel */
 async function legacyCopySchool(npsn,found){
   npsn=String(npsn);
   /* Siswa dulu, dokumen sekolah terakhir -> dokumen sekolah menandakan salinan sudah lengkap. */
@@ -159,11 +164,11 @@ async function legacyCopySchool(npsn,found){
   for(let i=0;i<docs.length;i+=400){
     const batch=backupDb.batch();
     docs.slice(i,i+400).forEach(function(d){
-      batch.set(backupDb.collection('schools').doc(npsn).collection('students').doc(d.id),d.data());
+      batch.set(backupDb.collection('schools').doc(npsn).collection('students').doc(d.id),sasIdentityOnly(d.data()));
     });
     await batch.commit();
   }
-  await backupDb.collection('schools').doc(npsn).set(Object.assign({},found.data,{copiedFromLegacyAt:Date.now()}),{merge:false});
+  await backupDb.collection('schools').doc(npsn).set(Object.assign({},sasIdentityOnly(found.data),{copiedFromLegacyAt:Date.now()}),{merge:false});
   return docs.length;
 }
 /* Dipanggil saat login/daftar: jika NPSN belum ada di server SAS tetapi ada di server lama,
@@ -307,7 +312,7 @@ function showMigrationPanel(){
     '<p style="color:#666;margin-top:4px">Menyalin nama sekolah, identitas sekolah, dan nama siswa dari server lama. Soal &amp; hasil lama tidak ikut disalin. Sekolah yang sudah ada di server SAS dilewati.</p>'+
     '<button id="sasBtnCopy" type="button" style="'+bs+'background:#FF6B35">Salin Identitas dari Server Lama</button></div>'+
     '<div style="border-top:1px solid #eee;margin-top:12px;padding-top:10px"><b>2. Download database soal</b>'+
-    '<select id="sasSrc" style="width:100%;margin-top:6px;padding:8px;border:1px solid #ccc;border-radius:8px"><option value="sas">Soal di Server SAS 2026 (aktif)</option><option value="lama">Soal di Server Lama (arsip)</option></select>'+
+    '<select id="sasSrc" style="width:100%;margin-top:6px;padding:8px;border:1px solid #ccc;border-radius:8px"><option value="sas">Soal di Server SAS 2026 (aktif)</option>'+(SAS_SHOW_LEGACY_SOAL?'<option value="lama">Soal di Server Lama (arsip)</option>':'')+'</select>'+
     '<button id="sasBtnExp" type="button" style="'+bs+'background:#00B4D8">Download Soal (.json)</button></div>'+
     '<div style="border-top:1px solid #eee;margin-top:12px;padding-top:10px"><b>3. Impor soal</b>'+
     '<input id="sasFile" type="file" accept=".json,application/json" style="width:100%;margin-top:6px">'+
@@ -1950,6 +1955,47 @@ body #pH .card-indigo{background:linear-gradient(145deg,#22A9C4,#0F6E86)!importa
 @media(max-width:640px){body #pH .sas-hero-logo{width:128px!important;height:128px!important}.sas-hero h1{font-size:1.4rem}body #pH .home-logo{width:46px!important;height:46px!important;min-width:46px}}
 </style>
 <script>document.addEventListener('DOMContentLoaded',function(){var u=document.querySelector('#pH .home-logo');var h=document.querySelector('#pH .sas-hero-logo');if(u&&h)h.src=u.src;});</script>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&family=Sora:wght@500;600;700;800&display=swap" rel="stylesheet">
+<style id="sas-ui-2026">
+:root{--bg:#F3F6FD;--cd:#FFFFFF;--bd:#E2E9F6;--fg:#0D1B3E;--mt:#60729A;--ac:#2563EB;--ac2:#10B981;--pr:#4F46E5;--r-lg:22px;--shadow-1:0 1px 2px rgba(13,27,62,.05),0 8px 24px -8px rgba(13,27,62,.12);--shadow-2:0 2px 4px rgba(13,27,62,.06),0 18px 40px -12px rgba(37,99,235,.28)}
+body{font-family:'Plus Jakarta Sans','Nunito',system-ui,sans-serif;background:radial-gradient(900px 480px at 8% -10%,rgba(37,99,235,.10),transparent 60%),radial-gradient(800px 460px at 100% 0%,rgba(16,185,129,.09),transparent 55%),var(--bg);-webkit-font-smoothing:antialiased}
+h1,h2,h3,h4,.bt,.rc .sc{font-family:'Sora','Fredoka',sans-serif;letter-spacing:-.01em}
+::-webkit-scrollbar{width:9px;height:9px}::-webkit-scrollbar-thumb{background:#C5D2EC;border-radius:9px}::-webkit-scrollbar-track{background:transparent}
+.bt{border-radius:14px;font-weight:700;letter-spacing:0}
+.bt1{background:linear-gradient(135deg,#3B82F6,#2563EB 55%,#1D4ED8);box-shadow:0 8px 20px -6px rgba(37,99,235,.55),inset 0 1px 0 rgba(255,255,255,.25)}
+.bt1:hover{background:linear-gradient(135deg,#4F8EF7,#2F6DF0 55%,#2150D6);transform:translateY(-2px)}
+.bt2{background:linear-gradient(135deg,#34D399,#10B981 60%,#059669);box-shadow:0 8px 20px -6px rgba(16,185,129,.5),inset 0 1px 0 rgba(255,255,255,.25)}
+.bt2:hover{background:linear-gradient(135deg,#4BDDA8,#16C08A 60%,#079C6F)}
+.bt3{border:1.5px solid var(--ac);color:var(--ac);background:rgba(37,99,235,.05)}.bt3:hover{background:var(--ac)}
+.bt4{background:linear-gradient(135deg,#F87171,#EF4444);box-shadow:0 8px 20px -8px rgba(239,68,68,.5)}
+.bt5{background:linear-gradient(135deg,#818CF8,#4F46E5);box-shadow:0 8px 20px -8px rgba(79,70,229,.5)}
+.ip{border:1.5px solid var(--bd);border-radius:14px;background:#FBFCFF;padding:12px 15px}
+.ip:hover{border-color:#C3D2F0}.ip:focus{border-color:var(--ac);background:#fff;box-shadow:0 0 0 4px rgba(37,99,235,.15)}
+.cd{background:rgba(255,255,255,.82);backdrop-filter:blur(14px) saturate(1.4);-webkit-backdrop-filter:blur(14px) saturate(1.4);border:1px solid rgba(226,233,246,.95);border-radius:var(--r-lg);box-shadow:var(--shadow-1)}
+.cd:hover{box-shadow:var(--shadow-2);transform:translateY(-2px)}
+.mo{background:rgba(8,16,40,.55);backdrop-filter:blur(8px);-webkit-backdrop-filter:blur(8px)}
+.mc{border-radius:28px;box-shadow:0 30px 80px -20px rgba(8,16,40,.5);border:1px solid rgba(255,255,255,.6);transform:translateY(18px) scale(.96);transition:transform .35s cubic-bezier(.2,.9,.3,1.2)}
+.mo.on .mc{transform:none}
+.tt{border-radius:16px;backdrop-filter:blur(10px);box-shadow:0 14px 34px -10px rgba(0,0,0,.4);font-weight:700}
+.oc{border:1.5px solid var(--bd);border-radius:16px;background:#fff}.oc:hover{border-color:var(--ac);box-shadow:0 8px 20px -10px rgba(37,99,235,.4);transform:translateY(-1px)}
+/* Sidebar admin */
+.sb{background:linear-gradient(190deg,#081634 0%,#0C2A63 55%,#123C86 100%)!important;border-right:1px solid rgba(255,255,255,.08);box-shadow:8px 0 40px -18px rgba(8,22,52,.6)}
+.sb nav a{border-radius:14px!important;font-weight:700;transition:all .25s;margin-bottom:3px}
+.sb nav a:hover{background:rgba(255,255,255,.1)!important;transform:translateX(3px)}
+.sb nav a.on{background:linear-gradient(135deg,rgba(59,130,246,.95),rgba(16,185,129,.85))!important;color:#fff!important;box-shadow:0 10px 24px -10px rgba(59,130,246,.8)}
+/* Beranda */
+body #pH.home-ui,body #pH{background:radial-gradient(700px 420px at 12% 8%,rgba(59,130,246,.45),transparent 62%),radial-gradient(640px 400px at 92% 20%,rgba(16,185,129,.30),transparent 60%),radial-gradient(520px 320px at 60% 105%,rgba(217,166,46,.30),transparent 60%),#050F26!important;position:relative;overflow:hidden}
+body #pH::before{content:"";position:absolute;inset:-20%;background:conic-gradient(from 0deg at 50% 50%,rgba(59,130,246,.10),transparent 30%,rgba(16,185,129,.10) 55%,transparent 80%);animation:sasSpin 40s linear infinite;pointer-events:none}
+@keyframes sasSpin{to{transform:rotate(360deg)}}
+body #pH .home-card{border:1px solid rgba(255,255,255,.35)!important;border-radius:26px!important;backdrop-filter:blur(6px);position:relative;overflow:hidden;transition:transform .35s cubic-bezier(.2,.9,.3,1.2),box-shadow .35s!important}
+body #pH .home-card::after{content:"";position:absolute;inset:0;background:linear-gradient(120deg,transparent 30%,rgba(255,255,255,.28) 50%,transparent 70%);transform:translateX(-120%);transition:transform .8s}
+body #pH .home-card:hover{transform:translateY(-6px) scale(1.02)!important;box-shadow:0 26px 50px -14px rgba(0,0,0,.55)!important}
+body #pH .home-card:hover::after{transform:translateX(120%)}
+body #pH .sas-hero h1,.sas-hero h1{font-family:'Sora',sans-serif;font-weight:800;background:linear-gradient(90deg,#fff,#CFE0FF 50%,#F6D365);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:none}
+.pg.on>*{animation:sasRise .5s cubic-bezier(.2,.8,.2,1) both}
+@keyframes sasRise{from{opacity:0;transform:translateY(14px)}to{opacity:1;transform:none}}
+@media(prefers-reduced-motion:reduce){*,*::before,*::after{animation:none!important;transition:none!important}}
+</style>
 </head>
 
 <body>
@@ -2564,8 +2610,10 @@ function canonicalMapel(v){
    - Penanda disimpan pada DOKUMEN PAKET, bukan pada nomor soal.
    - Ini mencegah kunci JSON diterapkan ke paket Pancasila versi lain.
    ============================================================ */
+/* Penanda Lama/Baru DIHAPUS: Pendidikan Pancasila diperlakukan sama seperti mapel lain.
+   (Penulisan 'Pend. Pancasila' / 'Pendidikan Pancasila' tetap dikenali sebagai satu mapel lewat canonicalMapel.) */
 function isPendidikanPancasila(v){
-  return canonicalMapel(v)==='Pendidikan Pancasila';
+  return false;
 }
 function normalizeExamVersion(v){
   const x=String(v??'').trim().toLowerCase();
@@ -6238,7 +6286,7 @@ function renderSoal(c){
       ${D.isPusat?`<button class="bt bt2 bts" onclick="showImportJSON()"><i class="fas fa-file-import"></i> Import JSON</button>
       <button class="bt bt5 bts" onclick="showImportKunciJSON()"><i class="fas fa-key"></i> Upload Kunci JSON</button>
       <button class="bt bt5 bts" onclick="showContohJSON()"><i class="fas fa-code"></i> Contoh JSON</button>
-      <button class="bt bt1 bts" onclick="syncAllPusatExams()"><i class="fas fa-database"></i> Pulihkan Soal Lama</button>
+      
       <button class="bt bt1 bts" onclick="showBuatUjian()"><i class="fas fa-plus"></i> Buat Ujian</button>`:`<span class="tag-pusat"><i class="fas fa-lock"></i> Admin Sekolah: lihat saja</span>`}
 
     </div>
@@ -6291,7 +6339,7 @@ function renderSoal(c){
 
   if(D.isPusat){
     h+=`<div class="cd mb-4" style="padding:12px 16px;border-color:#BFDBFE;background:#EFF6FF">
-      <p style="font-size:.78rem;color:#1E40AF"><i class="fas fa-circle-info mr-1"></i> Server SAS 2026 adalah server aktif. Jika paket lama terlihat <b>0 soal</b>, gunakan <b>Pulihkan Soal Lama</b> sekali untuk mengembalikan isi soal dari data lama ke Server SAS 2026.</p>
+      <p style="font-size:.78rem;color:#1E40AF"><i class="fas fa-circle-info mr-1"></i> Server SAS 2026 adalah server aktif. Semua paket soal di sini adalah paket baru.</p>
     </div>`;
   }
 
