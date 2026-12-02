@@ -28,185 +28,336 @@
 
 <script>
 
-/* ================= FIREBASE CADANGAN — SERVER AKTIF =================
-   Seluruh data aplikasi memakai project stscadangan2026.
-   Tidak ada koneksi Firestore ke server utama. */
-const backupFirebaseConfig={
+/* ================= SERVER BARU: SAS 2026 (SATU-SATUNYA SERVER AKTIF) =================
+   Semua data baru (soal, siswa baru, sekolah baru, jawaban, koreksi, remedial, gambar)
+   ditulis dan dibaca dari project Firebase: sas2026-71a44.
+   Server lama (stscadangan2026 & pts2026) HANYA DIBACA untuk mengambil
+   nama sekolah, identitas sekolah, dan nama siswa yang terdaftar sebelumnya.
+   Tidak ada penulisan apa pun ke server lama. */
+const sasFirebaseConfig={
+  apiKey:"AIzaSyArSlhDAbH3cFX5jj6yme7O5mj47o71eRM",
+  authDomain:"sas2026-71a44.firebaseapp.com",
+  databaseURL:"https://sas2026-71a44-default-rtdb.asia-southeast1.firebasedatabase.app",
+  projectId:"sas2026-71a44",
+  storageBucket:"sas2026-71a44.firebasestorage.app",
+  messagingSenderId:"922288856131",
+  appId:"1:922288856131:web:92960607084694148b08f6",
+  measurementId:"G-6YP7J51KG6"
+};
+const backupFirebaseConfig=sasFirebaseConfig; /* nama lama dipertahankan agar kode lain tetap jalan */
+/* ===== ADAPTER: perintah Firestore -> Realtime Database (gratis, tanpa Firestore) =====
+   Dokumen disimpan sebagai teks JSON di  /fs/<koleksi>/<id> ; koleksi bersarang memakai kunci datar "schools~123~results". */
+const SAS_DEL={__sasDel:true};
+try{ Object.defineProperty(firebase.firestore.FieldValue,'delete',{value:function(){return SAS_DEL;},configurable:true,writable:true});
+     Object.defineProperty(firebase.firestore.FieldValue,'serverTimestamp',{value:function(){return Date.now();},configurable:true,writable:true}); }catch(_e){}
+function sasRtdbFirestore(baseFn){
+  const enc=s=>encodeURIComponent(String(s)).replace(/\./g,'%2E').replace(/~/g,'%7E'),dec=s=>decodeURIComponent(s);
+  const url=(k,id)=>baseFn()+'/fs/'+k+(id==null?'':'/'+enc(id))+'.json';
+  const rq=async(u,m,b)=>{const r=await fetch(u,{method:m||'GET',cache:'no-store',body:b});if(!r.ok)throw Object.assign(new Error('RTDB HTTP '+r.status),{code:'rtdb-'+r.status});return r.json();};
+  const clone=o=>o==null?o:JSON.parse(JSON.stringify(o));
+  const isDel=v=>v&&v.__sasDel===true, isObj=v=>v&&typeof v==='object'&&!Array.isArray(v);
+  function setPath(t,path,v){const p=path.split('.');let c=t;for(let i=0;i<p.length-1;i++){if(!isObj(c[p[i]]))c[p[i]]={};c=c[p[i]];}if(isDel(v))delete c[p[p.length-1]];else c[p[p.length-1]]=v;}
+  function merge(t,s){for(const k of Object.keys(s)){const v=s[k];if(isDel(v))delete t[k];else if(isObj(v)&&!v.__sasDel){if(!isObj(t[k]))t[k]={};merge(t[k],v);}else t[k]=v;}return t;}
+  function strip(o){if(Array.isArray(o))return o.map(strip);if(isObj(o)){const r={};for(const k of Object.keys(o))if(!isDel(o[k])&&o[k]!==undefined)r[k]=strip(o[k]);return r;}return o;}
+  const parse=s=>{try{return JSON.parse(s);}catch(_e){return null;}};
+  let auto=0;const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8)+(auto++).toString(36);
+  const snapOf=(k,id,val,db)=>{const ex=val!=null;const d=ex?parse(val):undefined;return {id,exists:ex,ref:docRef(k,id),data:()=>clone(d)};};
+  function docRef(k,id){
+    id=id==null?newId():String(id);
+    const ref={id,path:k.split('~').join('/')+'/'+id,
+      collection:n=>collRef(k+'~'+id+'~'+n),
+      async get(){return snapOf(k,id,await rq(url(k,id)));},
+      async set(data,opt){let o=strip(clone(data)||{});if(opt&&opt.merge){const cur=await rq(url(k,id));o=merge(parse(cur)||{},clone(data)||{});o=strip(o);}await rq(url(k,id),'PUT',JSON.stringify(JSON.stringify(o)));},
+      async update(patch){const cur=await rq(url(k,id));if(cur==null)throw Object.assign(new Error('No document to update'),{code:'not-found'});const o=parse(cur)||{};for(const f of Object.keys(patch))setPath(o,f,clone(patch[f]));await rq(url(k,id),'PUT',JSON.stringify(JSON.stringify(strip(o))));},
+      async delete(){await rq(url(k,id),'DELETE');},
+      onSnapshot(cb,err){let last,stop=false;const tick=async()=>{if(stop)return;if(typeof navigator!=='undefined'&&navigator.onLine===false){setTimeout(tick,30000);return;}try{const v=await rq(url(k,id));const s=JSON.stringify(v);if(s!==last){last=s;cb(snapOf(k,id,v));}}catch(e){if(err)err(e);}if(!stop)setTimeout(tick,30000+Math.random()*10000);};tick();return()=>{stop=true;};}
+    };return ref;}
+  function collRef(k,filters){
+    filters=filters||[];
+    const q={
+      doc:id=>docRef(k,id),add:async d=>{const r=docRef(k);await r.set(d);return r;},
+      collection:undefined,
+      where:(f,op,v)=>collRef(k,filters.concat([[f,op,v]])),
+      orderBy:()=>q,limit:()=>q,
+      async get(){const all=await rq(url(k))||{};let docs=Object.keys(all).map(i=>snapOf(k,dec(i),all[i]));
+        filters.forEach(([f,op,v])=>{docs=docs.filter(d=>{const x=f.split('.').reduce((a,p)=>a==null?a:a[p],d.data());return op==='=='?x===v:op==='!='?x!==v:op==='in'?v.indexOf(x)>=0:op==='array-contains'?Array.isArray(x)&&x.indexOf(v)>=0:true;});});
+        return {docs,size:docs.length,empty:!docs.length,forEach:fn=>docs.forEach(fn)};},
+      onSnapshot(cb,err){let last,stop=false;const tick=async()=>{if(stop)return;if(typeof navigator!=='undefined'&&navigator.onLine===false){setTimeout(tick,30000);return;}try{const s=await q.get();const sg=JSON.stringify(s.docs.map(d=>[d.id,d.data()]));if(sg!==last){last=sg;cb(s);}}catch(e){if(err)err(e);}if(!stop)setTimeout(tick,30000+Math.random()*10000);};tick();return()=>{stop=true;};}
+    };return q;}
+  return {
+    collection:n=>collRef(enc(n)),
+    batch(){const ops=[];const b={set:(r,d,o)=>{ops.push(['set',r,d,o]);return b;},update:(r,d)=>{ops.push(['update',r,d]);return b;},delete:r=>{ops.push(['delete',r]);return b;},
+      async commit(){const grp={};const slow=[];
+        ops.forEach(o=>{const [t,r,d,opt]=o;const i=r.path.lastIndexOf('/');const k=r.path.slice(0,i).split('/').join('~'),id=r.id;
+          if(t==='delete'||(t==='set'&&!(opt&&opt.merge))){(grp[k]=grp[k]||{})[enc(id)]=t==='delete'?null:JSON.stringify(strip(clone(d)||{}));}else slow.push(()=>t==='set'?r.set(d,opt):r.update(d));});
+        for(const k of Object.keys(grp)){await rq(baseFn()+'/fs/'+k+'.json','PATCH',JSON.stringify(grp[k]));}
+        for(const f of slow)await f();}};return b;},
+    settings(){}
+  };
+}
+const backupDb=sasRtdbFirestore(function(){return sasFirebaseConfig.databaseURL;});
+let db=backupDb;
+const dbBackup=backupDb;
+const BACKUP_RTDB_URL=sasFirebaseConfig.databaseURL;
+let RTDB_URL=BACKUP_RTDB_URL;
+let ACTIVE_SERVER='cadangan';
+try{localStorage.setItem('uts_active_server','cadangan');}catch(_e){}
+
+/* ================= SERVER LAMA — HANYA BACA =================
+   1) stscadangan2026 (server aktif sebelumnya)  2) pts2026 (server awal) */
+const LEGACY_CADANGAN_CONFIG={
   apiKey:"AIzaSyBFUq9ekVf80pWBVJZM-mmUoVqr5SYYuyk",
   authDomain:"stscadangan2026.firebaseapp.com",
   databaseURL:"https://stscadangan2026-default-rtdb.asia-southeast1.firebasedatabase.app",
   projectId:"stscadangan2026",
   storageBucket:"stscadangan2026.firebasestorage.app",
   messagingSenderId:"635421075978",
-  appId:"1:635421075978:web:8739473b6aa25c47f04df3",
-  measurementId:"G-63LB4BPRWY"
+  appId:"1:635421075978:web:8739473b6aa25c47f04df3"
 };
-const backupApp=firebase.initializeApp(backupFirebaseConfig,"BACKUP");
-const backupDb=firebase.firestore(backupApp);
-try{ backupDb.settings({experimentalForceLongPolling:true, useFetchStreams:false}); }catch(_e){}
-/* Server aktif aplikasi: pilihan pengguna. Default tetap Server Cadangan. */
-let db=backupDb;
-const dbBackup=backupDb;
-const BACKUP_RTDB_URL=backupFirebaseConfig.databaseURL;
-let RTDB_URL=BACKUP_RTDB_URL;
-let ACTIVE_SERVER='cadangan';
-try{localStorage.setItem('uts_active_server','cadangan');}catch(_e){}
-
-
-/* ====== KONFIGURASI WAJIB ======
-
-   Ganti RTDB_URL dengan URL Realtime Database Anda sendiri:
-
-   Firebase Console → Build → Realtime Database → salin URL di bagian atas
-
-   (bentuknya: https://<project>-default-rtdb.<region>.firebasedatabase.app) */
-
-/* RTDB_URL dikendalikan oleh pilihan server aktif. */
-/* ================================================================
-   MIGRASI SATU KALI: SERVER UTAMA -> SERVER CADANGAN
-   Yang dipindahkan: schools, students, exams, mail dan RTDB.
-   Hasil ujian/jawaban lama ikut dipindahkan ke Server Cadangan.
-   Server utama hanya dipakai oleh tombol migrasi, bukan oleh aplikasi.
-================================================================ */
-const MIGRATION_PRIMARY_CONFIG={
+const LEGACY_PTS_CONFIG={
   apiKey:"AIzaSyDUQzyCiKcnTn43A78hXb5kO0BUEBHyO0Y4",
   authDomain:"pts2026-fb4d7.firebaseapp.com",
   projectId:"pts2026-fb4d7",
   storageBucket:"pts2026-fb4d7.firebasestorage.app",
   messagingSenderId:"167251105079",
   appId:"1:167251105079:web:c652c51458227620f236b2",
-  measurementId:"G-SEF0HCJ5CK",
   databaseURL:"https://pts2026-fb4d7-default-rtdb.asia-southeast1.firebasedatabase.app"
 };
-const migrationPrimaryApp=firebase.initializeApp(MIGRATION_PRIMARY_CONFIG,"MIGRATION_PRIMARY");
-const dbMigrationPrimary=firebase.firestore(migrationPrimaryApp);
-try{ dbMigrationPrimary.settings({experimentalForceLongPolling:true, useFetchStreams:false}); }catch(_e){}
-const migrationPrimaryRTDB=MIGRATION_PRIMARY_CONFIG.databaseURL;
+const legacyDb=firebase.firestore(firebase.initializeApp(LEGACY_CADANGAN_CONFIG,"LEGACY_CADANGAN"));
+const legacyPtsDb=firebase.firestore(firebase.initializeApp(LEGACY_PTS_CONFIG,"LEGACY_PTS"));
+try{ legacyDb.settings({experimentalForceLongPolling:true, useFetchStreams:false}); }catch(_e){}
+try{ legacyPtsDb.settings({experimentalForceLongPolling:true, useFetchStreams:false}); }catch(_e){}
+const LEGACY_DBS=[legacyDb,legacyPtsDb]; /* urutan prioritas baca */
 
-async function migrationWriteDocs(dstCol, docs, report){
-  // Batch kecil + retry supaya paket soal yang besar tidak berhenti di tengah.
-  const CHUNK=180;
-  for(let i=0;i<docs.length;i+=CHUNK){
-    const part=docs.slice(i,i+CHUNK);
-    let ok=false,lastErr=null;
-    for(let attempt=1;attempt<=4 && !ok;attempt++){
-      try{
-        const batch=backupDb.batch();
-        part.forEach(d=>batch.set(dstCol.doc(d.id),d.data,{merge:true}));
-        await batch.commit();
-        ok=true;
-      }catch(e){
-        lastErr=e;
-        await new Promise(r=>setTimeout(r,Math.min(1200*attempt*attempt,6000)));
-      }
-    }
-    if(!ok) throw lastErr || new Error('Batch gagal');
-    report.written+=part.length;
-    const el=document.getElementById('migrationStatus');
-    if(el) el.textContent=`Menyalin... ${Math.min(i+part.length,docs.length)} / ${docs.length}`;
-  }
-}
-async function migrationCopyCollection(srcCol,dstCol,report,label='data'){
-  // Baca bertahap agar tidak menumpuk seluruh koleksi di memori.
-  const PAGE=150;
-  let last=null,total=0;
-  while(true){
-    let q=srcCol.orderBy(firebase.firestore.FieldPath.documentId()).limit(PAGE);
-    if(last) q=q.startAfter(last);
-    const snap=await q.get();
-    if(snap.empty) break;
-    const docs=snap.docs.map(d=>({id:d.id,data:d.data()}));
-    await migrationWriteDocs(dstCol,docs,report);
-    report.read+=docs.length; total+=docs.length; last=snap.docs[snap.docs.length-1];
-    if(snap.size<PAGE) break;
-  }
-  return total;
-}
-async function migrateExamCollection(srcCol,dstCol,report,label){
-  return migrationCopyCollection(srcCol,dstCol,report,label);
-}
-async function migrateAllData(){
-  if(!D.isPusat) throw new Error('Migrasi hanya boleh dijalankan oleh Admin Pusat.');
-  const report={read:0,written:0,errors:[]};
-  const status=(m)=>{const el=document.getElementById('migrationStatus');if(el)el.innerHTML=m;};
-  status('Memeriksa dan memperbaiki data Server Cadangan...');
+/* Pengganti "server pasangan" lama: semua tulis/hapus ke server lama DIBUANG (no-op). */
+const dbMirrorNoop=(function(){
+  const emptySnap={exists:false,empty:true,size:0,docs:[],forEach(){},data(){return undefined;},id:''};
+  const node={};
+  ['collection','doc','where','orderBy','limit','startAfter'].forEach(function(k){node[k]=function(){return node;};});
+  ['set','update','delete'].forEach(function(k){node[k]=function(){return Promise.resolve();};});
+  node.get=function(){return Promise.resolve(emptySnap);};
+  node.onSnapshot=function(){return function(){};};
+  node.batch=function(){return {set(){},update(){},delete(){},commit(){return Promise.resolve();}};};
+  return node;
+})();
 
-  // Top-level mail.
-  try{await migrationCopyCollection(dbMigrationPrimary.collection('mail'),backupDb.collection('mail'),report,'mail');}
-  catch(e){report.errors.push('mail: '+e.message);}
-
-  let schools=[];
-  try{
-    const snap=await dbMigrationPrimary.collection('schools').get();
-    schools=snap.docs.map(d=>({id:d.id,data:d.data()}));
-    await migrationWriteDocs(backupDb.collection('schools'),schools,report);
-    report.read+=schools.length;
-  }catch(e){report.errors.push('schools: '+e.message);}
-
-  // Salin data sekolah yang diperlukan. Hasil ujian lama ikut disalin pada langkah berikutnya.
-  for(const school of schools){
-    const n=school.id;
-    for(const sub of ['students','exams']){
-      try{
-        const src=dbMigrationPrimary.collection('schools').doc(n).collection(sub);
-        const dst=backupDb.collection('schools').doc(n).collection(sub);
-        const count=await migrationCopyCollection(src,dst,report,`schools/${n}/${sub}`);
-        if(sub==='exams') status(`Soal ${n}: ${count} paket diperiksa/dipindahkan`);
-      }catch(e){report.errors.push(`schools/${n}/${sub}: ${e.message}`);}
-    }
-    // Hanya hitung untuk laporan; TIDAK membaca/menulis hasil jika ingin hemat kuota.
-  }
-
-  // Pindahkan hasil ujian lama juga. Data baru nantinya ditulis ke kedua server.
-  for(const school of schools){
-    const n=school.id;
+/* ---------- Ambil identitas sekolah + siswa dari server lama (baca saja) ---------- */
+async function legacyGetSchool(npsn){
+  for(const ldb of LEGACY_DBS){
     try{
-      const src=dbMigrationPrimary.collection('schools').doc(n).collection('results');
-      const dst=backupDb.collection('schools').doc(n).collection('results');
-      const count=await migrationCopyCollection(src,dst,report,`schools/${n}/results`);
-      if(count) status(`Hasil lama ${n}: ${count} data dipindahkan`);
-    }catch(e){report.errors.push(`schools/${n}/results: ${e.message}`);}
+      const s=await ldb.collection('schools').doc(String(npsn)).get();
+      if(s.exists) return {db:ldb,data:s.data()};
+    }catch(_e){}
   }
-
-  // Koleksi exams tingkat atas bila pernah dipakai versi lama.
-  try{
-    await migrationCopyCollection(dbMigrationPrimary.collection('exams'),backupDb.collection('exams'),report,'exams');
-  }catch(_e){/* tidak wajib */}
-
-  // Khusus PUSAT: pastikan paket soal pusat ikut dipindahkan dan diperbaiki.
-  try{
-    const pusatSrc=dbMigrationPrimary.collection('schools').doc('PUSAT').collection('exams');
-    const pusatDst=backupDb.collection('schools').doc('PUSAT').collection('exams');
-    const count=await migrateExamCollection(pusatSrc,pusatDst,report,'PUSAT/exams');
-    status(`Soal Admin Pusat: ${count} paket sudah diperiksa dan dipindahkan.`);
-  }catch(e){report.errors.push('PUSAT/exams: '+e.message);}
-
-  // RTDB: salin seluruh root, tetapi jangan menghapus data yang sudah ada di backup.
-  status('Menyalin data RTDB...');
-  try{
-    const r=await fetch(migrationPrimaryRTDB+'/.json');
-    if(!r.ok) throw new Error('HTTP '+r.status);
-    const all=await r.json();
-    if(all && typeof all==='object'){
-      const wr=await fetch(BACKUP_RTDB_URL+'/.json',{method:'PATCH',headers:{'Content-Type':'application/json'},body:JSON.stringify(all)});
-      if(!wr.ok) throw new Error('Backup RTDB HTTP '+wr.status);
-    }
-  }catch(e){report.errors.push('RTDB: '+e.message);}
-
-  status(`<b>Perbaikan migrasi selesai.</b><br>Dokumen dibaca: ${report.read}<br>Dokumen ditulis/diperbarui: ${report.written}<br>${report.errors.length?'⚠️ Kesalahan:<br>'+report.errors.join('<br>'):'✅ Tidak ada kesalahan yang dilaporkan.'}<br><br><b>Jalankan MIGRASI ULANG</b> jika sebelumnya ada soal yang belum masuk.`);
-  return report;
+  return null;
+}
+async function legacyCopySchool(npsn,found){
+  npsn=String(npsn);
+  /* Siswa dulu, dokumen sekolah terakhir -> dokumen sekolah menandakan salinan sudah lengkap. */
+  const ss=await found.db.collection('schools').doc(npsn).collection('students').get();
+  const docs=ss.docs||[];
+  for(let i=0;i<docs.length;i+=400){
+    const batch=backupDb.batch();
+    docs.slice(i,i+400).forEach(function(d){
+      batch.set(backupDb.collection('schools').doc(npsn).collection('students').doc(d.id),d.data());
+    });
+    await batch.commit();
+  }
+  await backupDb.collection('schools').doc(npsn).set(Object.assign({},found.data,{copiedFromLegacyAt:Date.now()}),{merge:false});
+  return docs.length;
+}
+/* Dipanggil saat login/daftar: jika NPSN belum ada di server SAS tetapi ada di server lama,
+   identitas sekolah + siswa disalin otomatis. */
+async function ensureSchoolFromLegacy(npsn){
+  npsn=String(npsn||'').trim();
+  if(!npsn||npsn==='PUSAT') return false;
+  const cur=await backupDb.collection('schools').doc(npsn).get();
+  if(cur.exists) return false;
+  const found=await legacyGetSchool(npsn);
+  if(!found) return false;
+  await legacyCopySchool(npsn,found);
+  return true;
+}
+async function copyAllLegacyIdentities(setStatus){
+  const rep={schools:0,students:0,skipped:0,errors:[]};
+  const found=new Map();
+  for(const ldb of LEGACY_DBS){
+    try{
+      const snap=await ldb.collection('schools').get();
+      snap.docs.forEach(function(d){ if(d.id!=='PUSAT'&&!found.has(d.id)) found.set(d.id,{db:ldb,data:d.data()}); });
+    }catch(e){ rep.errors.push('baca sekolah '+(ldb===legacyDb?'stscadangan2026':'pts2026')+': '+e.message); }
+  }
+  const existing=new Set();
+  try{ (await backupDb.collection('schools').get()).docs.forEach(function(d){existing.add(d.id);}); }catch(e){ rep.errors.push('baca server SAS: '+e.message); }
+  const ids=Array.from(found.keys());
+  let i=0;
+  for(const id of ids){
+    i++;
+    if(existing.has(id)){ rep.skipped++; continue; }
+    try{
+      if(setStatus) setStatus('Menyalin '+i+' / '+ids.length+' ...');
+      rep.students+=await legacyCopySchool(id,found.get(id));
+      rep.schools++;
+    }catch(e){ rep.errors.push(id+': '+e.message); }
+  }
+  return rep;
 }
 
+/* ---------- Download / Impor database SOAL (paket soal Admin Pusat) ---------- */
+function sasDownloadJSON(obj,filename){
+  const blob=new Blob([JSON.stringify(obj)],{type:'application/json'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(blob);a.download=filename;
+  document.body.appendChild(a);a.click();
+  setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},1500);
+}
+async function sasExportSoal(source){
+  const map=new Map();
+  if(source==='lama'){
+    /* urutan: pts2026 dulu, stscadangan2026 menimpa (lebih baru) */
+    for(const ldb of [legacyPtsDb,legacyDb]){
+      try{
+        const snap=await ldb.collection('schools').doc('PUSAT').collection('exams').get();
+        snap.docs.forEach(function(d){map.set(d.id,Object.assign({id:d.id},d.data()));});
+      }catch(_e){}
+    }
+  }else{
+    const snap=await backupDb.collection('schools').doc('PUSAT').collection('exams').get();
+    snap.docs.forEach(function(d){map.set(d.id,Object.assign({id:d.id},d.data()));});
+  }
+  const exams=Array.from(map.values());
+  const tgl=new Date().toISOString().slice(0,10);
+  sasDownloadJSON({format:'sas2026-soal',version:1,source:source==='lama'?'server-lama':'server-sas2026',exportedAt:Date.now(),exams:exams},'database-soal-SAS2026-'+(source==='lama'?'lama':'sas')+'-'+tgl+'.json');
+  return exams.length;
+}
+const SAS_IMG_RE=/^https?:\/\/[^\/]+\.(?:firebasedatabase\.app|firebaseio\.com)\/(gambar|images)\/([^\/.?]+)\.json/;
+async function sasMigrateImages(value,cache,stat){
+  if(typeof value==='string'){
+    const m=value.match(SAS_IMG_RE);
+    if(!m||value.indexOf(BACKUP_RTDB_URL)===0) return value;
+    if(cache.has(value)) return cache.get(value);
+    let out=value;
+    try{
+      const r=await fetch(value,{cache:'no-store'});
+      if(!r.ok) throw new Error('HTTP '+r.status);
+      const data=await r.json();
+      if(typeof data==='string'&&data){
+        const nu=BACKUP_RTDB_URL+'/'+m[1]+'/'+m[2]+'.json';
+        const w=await fetch(nu,{method:'PUT',body:JSON.stringify(data)});
+        if(!w.ok) throw new Error('PUT HTTP '+w.status);
+        out=nu;stat.ok++;
+      }else{stat.fail++;}
+    }catch(_e){stat.fail++;}
+    cache.set(value,out);
+    return out;
+  }
+  if(Array.isArray(value)){
+    for(let i=0;i<value.length;i++) value[i]=await sasMigrateImages(value[i],cache,stat);
+    return value;
+  }
+  if(value&&typeof value==='object'){
+    for(const k of Object.keys(value)) value[k]=await sasMigrateImages(value[k],cache,stat);
+    return value;
+  }
+  return value;
+}
+async function sasImportSoal(file,mode,migrateImg,setStatus){
+  const txt=await file.text();
+  let obj;try{obj=JSON.parse(txt);}catch(_e){throw new Error('File bukan JSON yang valid.');}
+  const list=Array.isArray(obj)?obj:(Array.isArray(obj&&obj.exams)?obj.exams:null);
+  if(!list) throw new Error('Format file tidak dikenali (tidak ada daftar paket soal).');
+  const rep={added:0,replaced:0,skipped:0,img:{ok:0,fail:0},errors:[]};
+  const cache=new Map();
+  let i=0;
+  for(const raw of list){
+    i++;
+    try{
+      const ex=JSON.parse(JSON.stringify(raw||{}));
+      const id=String(ex.id||('imp'+Date.now().toString(36)+i));
+      delete ex.id;
+      const ref=backupDb.collection('schools').doc('PUSAT').collection('exams').doc(id);
+      const cur=await ref.get();
+      if(cur.exists&&mode!=='timpa'){rep.skipped++;continue;}
+      if(setStatus) setStatus('Mengimpor '+i+' / '+list.length+' ...');
+      if(migrateImg) await sasMigrateImages(ex,cache,rep.img);
+      await savePusatExamBoth(id,ex,{merge:false});
+      if(cur.exists) rep.replaced++; else rep.added++;
+    }catch(e){rep.errors.push((raw&&raw.id?raw.id:'#'+i)+': '+e.message);}
+  }
+  return rep;
+}
+
+/* ---------- Panel Admin Pusat ---------- */
 function showMigrationPanel(){
-  if(!D.isPusat) return;
-  let el=document.getElementById('migrationPanel');
-  if(el) return;
-  el=document.createElement('div'); el.id='migrationPanel';
-  el.style='position:fixed;right:18px;bottom:18px;z-index:99999;background:#fff;padding:16px;border-radius:14px;box-shadow:0 8px 30px rgba(0,0,0,.22);max-width:420px;border:2px solid #ddd';
-  el.innerHTML='<b>🔄 Sinkronisasi Data Lama</b><p style="margin:8px 0;font-size:13px">Menyalin data Server Utama ke Server Cadangan, termasuk <b>soal, siswa, sekolah, dan hasil ujian/jawaban lama</b>.</p><button id="migrationBtn" style="padding:10px 14px;border:0;border-radius:9px;background:#2563eb;color:#fff;font-weight:700;cursor:pointer">MULAI MIGRASI</button><button id="migrationClose" style="margin-left:6px;padding:10px;border:0;border-radius:9px;cursor:pointer">Tutup</button><div id="migrationStatus" style="margin-top:10px;font-size:12px;max-height:220px;overflow:auto"></div>';
-  document.body.appendChild(el);
-  el.querySelector('#migrationClose').onclick=()=>el.remove();
-  el.querySelector('#migrationBtn').onclick=async()=>{const b=el.querySelector('#migrationBtn');b.disabled=true;b.textContent='MEMINDAHKAN...';try{await migrateAllData();}catch(e){document.getElementById('migrationStatus').textContent='Gagal: '+e.message;}b.disabled=false;b.textContent='SINKRON ULANG';};
+  if(document.getElementById('sasDbBtn')) return;
+  const btn=document.createElement('button');
+  btn.id='sasDbBtn';btn.type='button';
+  btn.style.cssText='position:fixed;right:18px;bottom:18px;z-index:99998;padding:10px 16px;border:none;border-radius:999px;background:#6366F1;color:#fff;font-weight:800;font-size:13px;cursor:pointer;box-shadow:0 6px 20px rgba(0,0,0,.25);display:none';
+  btn.textContent='🗄️ Database SAS 2026';
+  document.body.appendChild(btn);
+
+  const panel=document.createElement('div');
+  panel.id='sasDbPanel';
+  panel.style.cssText='position:fixed;right:18px;bottom:70px;z-index:99999;background:#fff;padding:16px;border-radius:14px;box-shadow:0 8px 30px rgba(0,0,0,.28);width:min(430px,calc(100vw - 36px));max-height:78vh;overflow:auto;border:2px solid #ddd;display:none;font-size:13px';
+  const bs='padding:9px 12px;border:none;border-radius:10px;color:#fff;font-weight:800;cursor:pointer;width:100%;margin-top:6px;';
+  panel.innerHTML=
+    '<div style="display:flex;justify-content:space-between;align-items:center"><b>🗄️ Database SAS 2026</b><button id="sasClose" type="button" style="border:none;background:none;font-size:18px;cursor:pointer">✕</button></div>'+
+    '<p style="margin:6px 0 10px;color:#666">Server aktif: <b>sas2026-71a44</b>. Server lama hanya dibaca.</p>'+
+    '<div style="border-top:1px solid #eee;padding-top:10px"><b>1. Identitas sekolah &amp; siswa lama</b>'+
+    '<p style="color:#666;margin-top:4px">Menyalin nama sekolah, identitas sekolah, dan nama siswa dari server lama. Soal &amp; hasil lama tidak ikut disalin. Sekolah yang sudah ada di server SAS dilewati.</p>'+
+    '<button id="sasBtnCopy" type="button" style="'+bs+'background:#FF6B35">Salin Identitas dari Server Lama</button></div>'+
+    '<div style="border-top:1px solid #eee;margin-top:12px;padding-top:10px"><b>2. Download database soal</b>'+
+    '<select id="sasSrc" style="width:100%;margin-top:6px;padding:8px;border:1px solid #ccc;border-radius:8px"><option value="sas">Soal di Server SAS 2026 (aktif)</option><option value="lama">Soal di Server Lama (arsip)</option></select>'+
+    '<button id="sasBtnExp" type="button" style="'+bs+'background:#00B4D8">Download Soal (.json)</button></div>'+
+    '<div style="border-top:1px solid #eee;margin-top:12px;padding-top:10px"><b>3. Impor soal</b>'+
+    '<input id="sasFile" type="file" accept=".json,application/json" style="width:100%;margin-top:6px">'+
+    '<select id="sasMode" style="width:100%;margin-top:6px;padding:8px;border:1px solid #ccc;border-radius:8px"><option value="lewati">Lewati paket yang ID-nya sudah ada</option><option value="timpa">Timpa paket yang ID-nya sudah ada</option></select>'+
+    '<label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input id="sasImg" type="checkbox" checked> Pindahkan gambar soal lama ke server SAS</label>'+
+    '<button id="sasBtnImp" type="button" style="'+bs+'background:#22C55E">Impor Soal</button></div>'+
+    '<div id="sasStatus" style="margin-top:12px;color:#333;line-height:1.5"></div>';
+  document.body.appendChild(panel);
+
+  const $s=function(id){return panel.querySelector('#'+id);};
+  const status=function(m){$s('sasStatus').innerHTML=m;};
+  const busy=function(on){panel.querySelectorAll('button').forEach(function(b){if(b.id!=='sasClose')b.disabled=on;});};
+  btn.onclick=function(){panel.style.display=panel.style.display==='none'?'block':'none';};
+  $s('sasClose').onclick=function(){panel.style.display='none';};
+
+  $s('sasBtnCopy').onclick=async function(){
+    if(!D.isPusat) return;
+    busy(true);status('Membaca server lama...');
+    try{
+      const r=await copyAllLegacyIdentities(status);
+      try{await loadAllSchools();}catch(_e){}
+      status('<b>Selesai.</b><br>Sekolah disalin: '+r.schools+'<br>Siswa disalin: '+r.students+'<br>Sekolah dilewati (sudah ada): '+r.skipped+(r.errors.length?'<br>⚠️ '+r.errors.join('<br>'):'<br>✅ Tanpa kesalahan.')+'<br><small>Buka menu Daftar Sekolah lagi untuk melihat hasil.</small>');
+    }catch(e){status('Gagal: '+e.message);}
+    busy(false);
+  };
+  $s('sasBtnExp').onclick=async function(){
+    busy(true);status('Mengunduh soal...');
+    try{const n=await sasExportSoal($s('sasSrc').value);status('✅ '+n+' paket soal diunduh. Simpan file JSON-nya baik-baik.');}
+    catch(e){status('Gagal: '+e.message);}
+    busy(false);
+  };
+  $s('sasBtnImp').onclick=async function(){
+    const f=$s('sasFile').files[0];
+    if(!f){status('Pilih file .json hasil download dulu.');return;}
+    busy(true);status('Membaca file...');
+    try{
+      const r=await sasImportSoal(f,$s('sasMode').value,$s('sasImg').checked,status);
+      try{await loadPusatExams();}catch(_e){}
+      status('<b>Impor selesai.</b><br>Ditambahkan: '+r.added+'<br>Ditimpa: '+r.replaced+'<br>Dilewati: '+r.skipped+(($s('sasImg').checked)?'<br>Gambar dipindahkan: '+r.img.ok+' · gagal: '+r.img.fail:'')+(r.errors.length?'<br>⚠️ '+r.errors.join('<br>'):'<br>✅ Tanpa kesalahan.')+'<br><small>Buka menu Kelola Soal lagi untuk melihat hasil.</small>');
+    }catch(e){status('Gagal: '+e.message);}
+    busy(false);
+  };
+
+  setInterval(function(){
+    try{
+      const on=!!(typeof D!=='undefined'&&D.isPusat&&document.getElementById('pAD')&&document.getElementById('pAD').classList.contains('on'));
+      btn.style.display=on?'block':'none';
+      if(!on) panel.style.display='none';
+    }catch(_e){}
+  },1500);
 }
 
 
@@ -1824,13 +1975,13 @@ select.ip{cursor:pointer;appearance:none;background-image:url("data:image/svg+xm
 
         </div>
 
-        <a href="https://console.firebase.google.com/project/stscadangan2026/database" target="_blank" class="bt bt3" style="padding:9px 16px;font-size:.82rem;justify-content:center;width:100%;margin-top:10px"><i class="fas fa-external-link-alt"></i> Buka Realtime Database</a>
+        <a href="https://console.firebase.google.com/project/sas2026-71a44/database" target="_blank" class="bt bt3" style="padding:9px 16px;font-size:.82rem;justify-content:center;width:100%;margin-top:10px"><i class="fas fa-external-link-alt"></i> Buka Realtime Database</a>
 
         <p style="color:var(--mt);font-size:.75rem;margin-top:8px"><i class="fas fa-circle-info mr-1" style="color:var(--ac2)"></i> Terakhir: salin URL database Anda ke konstanta <b>RTDB_URL</b> di dalam kode (langkah ini hanya sekali).</p>
 
       </div>
 
-      <div class="step-box" id="step1"><div class="step-num">1</div><h4 style="font-size:.95rem;margin-bottom:4px">Buka Firebase Console</h4><p style="color:var(--mt);font-size:.82rem;margin-bottom:10px">Login akun Google yang sama</p><a href="https://console.firebase.google.com/project/stscadangan2026/firestore/rules" target="_blank" class="bt bt1" style="padding:10px 20px;font-size:.88rem;justify-content:center;width:100%"><i class="fas fa-external-link-alt"></i> Buka Firebase Console</a></div>
+      <div class="step-box" id="step1"><div class="step-num">1</div><h4 style="font-size:.95rem;margin-bottom:4px">Buka Firebase Console</h4><p style="color:var(--mt);font-size:.82rem;margin-bottom:10px">Login akun Google yang sama</p><a href="https://console.firebase.google.com/project/sas2026-71a44/firestore/rules" target="_blank" class="bt bt1" style="padding:10px 20px;font-size:.88rem;justify-content:center;width:100%"><i class="fas fa-external-link-alt"></i> Buka Firebase Console</a></div>
 
       <div class="step-box" id="step2"><div class="step-num">2</div><h4 style="font-size:.95rem;margin-bottom:4px">Ganti Rules</h4><p style="color:var(--mt);font-size:.82rem;margin-bottom:8px">Hapus semua, paste:</p>
 
@@ -2013,10 +2164,10 @@ service cloud.firestore {
     <div id="serverPicker" class="home-server-hidden">
       <div class="cd">
         <span id="activeServerBadge" class="schb">
-          <i class="fas fa-shield-halved"></i> Server Cadangan
+          <i class="fas fa-shield-halved"></i> Server SAS 2026
         </span>
-        <button type="button" data-server-choice="utama" onclick="setActiveServer('utama')">Server Utama</button>
-        <button type="button" data-server-choice="cadangan" onclick="setActiveServer('cadangan')">Server Cadangan</button>
+        <button type="button" data-server-choice="utama" onclick="setActiveServer('utama')">Server Lama</button>
+        <button type="button" data-server-choice="cadangan" onclick="setActiveServer('cadangan')">Server SAS 2026</button>
       </div>
     </div>
   </main>
@@ -2526,16 +2677,16 @@ function normalizeExamRecord(ex){
 }
 function gm(v){const m=canonicalMapel(v);return MP.find(x=>x.v===m)||{ic:'fa-file',c:'#666',l:m}}
 
-function serverLabel(){return ACTIVE_SERVER==='utama'?'Server Utama':'Server Cadangan';}
+function serverLabel(){return ACTIVE_SERVER==='utama'?'Server Lama':'Server SAS 2026';}
 function setActiveServer(mode){
-  // Server Cadangan menjadi satu-satunya server aplikasi.
+  // Server SAS 2026 menjadi satu-satunya server aplikasi.
   mode='cadangan';
   ACTIVE_SERVER='cadangan';
   db=backupDb;
   RTDB_URL=BACKUP_RTDB_URL;
   try{localStorage.setItem('uts_active_server','cadangan');}catch(_e){}
   const badge=$('activeServerBadge');
-  if(badge){badge.innerHTML='<i class="fas fa-shield-halved"></i> Server Cadangan';badge.style.background='rgba(0,180,216,.12)';badge.style.color='var(--ac2)';}
+  if(badge){badge.innerHTML='<i class="fas fa-shield-halved"></i> Server SAS 2026';badge.style.background='rgba(0,180,216,.12)';badge.style.color='var(--ac2)';}
   document.querySelectorAll('[data-server-choice]').forEach(el=>{el.classList.toggle('active',el.dataset.serverChoice==='cadangan');});
 }
 function otherActiveDb(){return backupDb;}
@@ -2550,11 +2701,11 @@ function renderServerPicker(){
   const el=$('serverPicker');if(!el)return;
   el.innerHTML=`<div class="cd" style="padding:14px 18px;margin-top:18px;border:2px dashed var(--bd);background:rgba(255,255,255,.92)">
     <div class="flex items-center justify-between gap-3 flex-wrap">
-      <div><p style="font-weight:800;font-size:.9rem"><i class="fas fa-server mr-2" style="color:var(--pr)"></i>Pilih Server Aplikasi</p><p style="font-size:.72rem;color:var(--mt);margin-top:3px">Aplikasi menggunakan Server Cadangan sebagai satu-satunya server aktif.</p></div>
-      <span id="activeServerBadge" class="schb"><i class="fas fa-server"></i> Server Cadangan</span>
+      <div><p style="font-weight:800;font-size:.9rem"><i class="fas fa-server mr-2" style="color:var(--pr)"></i>Pilih Server Aplikasi</p><p style="font-size:.72rem;color:var(--mt);margin-top:3px">Aplikasi menggunakan Server SAS 2026 sebagai satu-satunya server aktif.</p></div>
+      <span id="activeServerBadge" class="schb"><i class="fas fa-server"></i> Server SAS 2026</span>
     </div>
     <div class="flex gap-2 flex-wrap mt-3">
-      <span class="bt bt2 bts active"><i class="fas fa-shield-halved"></i> Server Cadangan Aktif</span>
+      <span class="bt bt2 bts active"><i class="fas fa-shield-halved"></i> Server SAS 2026 Aktif</span>
     </div>
   </div>`;
   setActiveServer(ACTIVE_SERVER);
@@ -2735,7 +2886,7 @@ function $v(id){return $(id).value.trim()}
 
 /* ================================================================
    BACKUP SYNC ENGINE — DINONAKTIFKAN
-   Server Cadangan adalah satu-satunya database aktif aplikasi.
+   Server SAS 2026 adalah satu-satunya database aktif aplikasi.
    Tidak ada listener/copy dari server utama.
    ================================================================ */
 let _backupSyncStarted=false;
@@ -2808,6 +2959,7 @@ async function regSc(){
 
   ld('Mendaftarkan...');try{
 
+    try{await ensureSchoolFromLegacy(npsn);}catch(_e){}
     const doc=await sR(npsn).get();if(doc.exists){hd();return tt('NPSN sudah terdaftar!','er')}
 
     await dualDocSet('schools',npsn,{npsn,nama,kota,prov,adminUser:user,adminPass:pass,isPusat:false,createdAt:Date.now()},{merge:false});
@@ -2920,13 +3072,13 @@ async function migratePusatSoalOnce(){return 0;}
 
 /* ================================================================
    PEMULIHAN SOAL LAMA + DUAL SERVER
-   Soal yang sudah pernah diinput di Server Utama tidak hilang.
-   Saat dimuat, aplikasi membaca Server Utama dan Server Cadangan,
+   Soal yang sudah pernah diinput di Server Lama tidak hilang.
+   Saat dimuat, aplikasi membaca Server Lama dan Server SAS 2026,
    menggabungkan berdasarkan ID soal, lalu memastikan salinan yang
    belum ada di salah satu server ikut ditulis ke server tersebut.
    ================================================================ */
 const BACKUP_PUSAT_EXAM_PATH=()=>backupDb.collection('schools').doc('PUSAT').collection('exams');
-const PRIMARY_PUSAT_EXAM_PATH=()=>dbMigrationPrimary.collection('schools').doc('PUSAT').collection('exams');
+const PRIMARY_PUSAT_EXAM_PATH=()=>dbMirrorNoop.collection('schools').doc('PUSAT').collection('exams');
 
 async function savePusatExamBoth(id,data,options={merge:true}){
   /* Semua perubahan soal/kunci dari Admin Pusat harus menaikkan penanda
@@ -3156,13 +3308,13 @@ function attachPusatLiveListeners(){
 D._syncingAll=false;
 
 /* PEMULIHAN SEKALI SAJA:
-   Server Cadangan tetap menjadi satu-satunya server aktif.
+   Server SAS 2026 tetap menjadi satu-satunya server aktif.
    Tombol ini hanya dipakai Admin Pusat untuk mengambil kembali paket soal
-   lama dari Server Utama jika paket di Cadangan masih kosong. */
+   lama dari Server Lama jika paket di Cadangan masih kosong. */
 async function syncAllPusatExams(){
   if(!D.isPusat)return tt('Pemulihan soal hanya dapat dijalankan Admin Pusat.','er');
   if(D._syncingAll)return;
-  if(!confirm('Pulihkan paket soal lama dari Server Utama ke Server Cadangan?\\n\\nServer Utama hanya dibaca untuk pemulihan. Setelah selesai, aplikasi tetap memakai Server Cadangan.'))return;
+  if(!confirm('Pulihkan paket soal lama dari Server Lama ke Server SAS 2026?\\n\\nServer Lama hanya dibaca untuk pemulihan. Setelah selesai, aplikasi tetap memakai Server SAS 2026.'))return;
 
   D._syncingAll=true;
   ld('Memulihkan paket soal lama...');
@@ -3202,7 +3354,7 @@ async function syncAllPusatExams(){
     await loadPusatExams();
     D.soalFilter=D.soalFilter||{kelas:'',mapel:''};
     hd();
-    tt(`Pemulihan selesai: ${copied} paket baru + ${filled} paket yang soalnya dikembalikan ke Server Cadangan.`,'ok');
+    tt(`Pemulihan selesai: ${copied} paket baru + ${filled} paket yang soalnya dikembalikan ke Server SAS 2026.`,'ok');
     if($('aC')&&document.querySelector('#pAD')?.classList.contains('on'))renderSoal($('aC'));
     return {copied,filled,total:srcDocs.length};
   }catch(e){
@@ -3256,6 +3408,7 @@ async function logA(){
   if(!npsn||!user||!pass)return tt('Semua field wajib!','er');
   ld('Memverifikasi admin...');
   try{
+    try{await withTimeout(ensureSchoolFromLegacy(npsn),40000,'Menyalin identitas sekolah terlalu lama.');}catch(_e){}
     const doc=await withTimeout(sR(npsn).get(),20000,'Koneksi verifikasi terlalu lama. Periksa internet lalu coba lagi.');
     if(!doc.exists){hd();return tt('NPSN tidak ditemukan!','er')}
     const sch=doc.data();
@@ -3317,11 +3470,12 @@ async function loadSiswaInit(){
 
   ld('Memuat...');try{
 
+    try{await withTimeout(ensureSchoolFromLegacy(npsn),40000,'Menyalin identitas sekolah terlalu lama.');}catch(_e){}
     const sd=await sR(npsn).get();if(!sd.exists){hd();$('sLKA').style.display='none';$('sLError').style.display='block';$('sLError').textContent='Sekolah tidak ditemukan.';return;}
 
     D.sch=sd.data();
     // LOGIN SISWA dibuat ringan: baca sekolah, data siswa, dan soal langsung
-    // dari Server Cadangan. Koleksi hasil ujian tidak dibaca di tahap ini.
+    // dari Server SAS 2026. Koleksi hasil ujian tidak dibaca di tahap ini.
     const siswaSnap=await wR(npsn).get();
     D.ss=siswaSnap.docs.map(d=>({id:d.id,...d.data()}));
     D.ex=[];D.remedialExams=[];
@@ -4586,7 +4740,7 @@ async function saveResultBoth(npsn,rid,data){
   const payload=JSON.parse(JSON.stringify(data));
   const results=await Promise.allSettled([
     db.collection('schools').doc(npsn).collection('results').doc(rid).set(payload),
-    (db===backupDb?dbMigrationPrimary:backupDb).collection('schools').doc(npsn).collection('results').doc(rid).set(payload)
+    dbMirrorNoop.collection('schools').doc(npsn).collection('results').doc(rid).set(payload)
   ]);
   const failed=results.filter(r=>r.status==='rejected');
   if(failed.length===2) throw failed[0].reason;
@@ -4753,8 +4907,8 @@ async function finEx(){
         remedialEssays,remedialPg,remedialResultId:null
       };
 
-      // Simpan ke Server Cadangan/aktif + server pasangan.
-      const otherDb=(db===backupDb?dbMigrationPrimary:backupDb);
+      // Simpan ke Server SAS 2026/aktif + server pasangan.
+      const otherDb=dbMirrorNoop;
       const baseRef=rR(D.sch.npsn).doc(base.id);
       const otherBaseRef=otherDb
         .collection('schools')
@@ -6117,7 +6271,7 @@ function renderSoal(c){
 
   if(D.isPusat){
     h+=`<div class="cd mb-4" style="padding:12px 16px;border-color:#BFDBFE;background:#EFF6FF">
-      <p style="font-size:.78rem;color:#1E40AF"><i class="fas fa-circle-info mr-1"></i> Server Cadangan adalah server aktif. Jika paket lama terlihat <b>0 soal</b>, gunakan <b>Pulihkan Soal Lama</b> sekali untuk mengembalikan isi soal dari data lama ke Server Cadangan.</p>
+      <p style="font-size:.78rem;color:#1E40AF"><i class="fas fa-circle-info mr-1"></i> Server SAS 2026 adalah server aktif. Jika paket lama terlihat <b>0 soal</b>, gunakan <b>Pulihkan Soal Lama</b> sekali untuk mengembalikan isi soal dari data lama ke Server SAS 2026.</p>
     </div>`;
   }
 
@@ -6231,7 +6385,7 @@ function renderSoal(c){
 
 /* ===== CETAK KUNCI JAWABAN =====
    Sumber kunci untuk Admin Pusat dan Admin Sekolah sama persis:
-   dokumen paket soal aktif di Server Cadangan (PUSAT).
+   dokumen paket soal aktif di Server SAS 2026 (PUSAT).
    Fungsi mengambil data terbaru langsung dari Firestore sebelum mencetak,
    sehingga hasil cetak sekolah tidak bergantung pada cache halaman. */
 async function cetakKunciJawaban(eid){
@@ -6242,7 +6396,7 @@ async function cetakKunciJawaban(eid){
   ld('Memuat kunci jawaban terbaru...');
   try{
     const snap=await soalR().doc(eid).get();
-    if(!snap.exists){hd();return tt('Paket soal tidak ditemukan di Server Cadangan.','er');}
+    if(!snap.exists){hd();return tt('Paket soal tidak ditemukan di Server SAS 2026.','er');}
     const ex=normalizeExamRecord({id:snap.id,...snap.data()});
     const qs=Array.isArray(ex.questions)?ex.questions.map(normalizeQuestion).filter(questionIsUsable):[];
     if(!qs.length){hd();return tt('Paket soal belum memiliki soal yang dapat dicetak.','er');}
@@ -6288,11 +6442,11 @@ async function cetakKunciJawaban(eid){
     </style></head><body>
       <h1>KUNCI JAWABAN</h1>
       <div class="sub">${safeText(ex.mapel||'')} — ${safeText(examKelasLabel(ex))}${versionPrint?` — ${safeText(versionPrint)}`:''}</div>
-      <div class="meta"><span><b>Tanggal:</b> ${safeText(fmtTanggalHari(getExamScheduleDate(ex))||'-')}</span><span><b>Jumlah Soal:</b> ${qs.length}</span><span><b>PG:</b> ${pg.length}</span><span><b>Uraian:</b> ${essay.length}</span>${versionPrint?`<span><b>Versi:</b> ${safeText(versionPrint)}</span>`:''}<span><b>Sumber:</b> Server Cadangan/Admin Pusat</span></div>
+      <div class="meta"><span><b>Tanggal:</b> ${safeText(fmtTanggalHari(getExamScheduleDate(ex))||'-')}</span><span><b>Jumlah Soal:</b> ${qs.length}</span><span><b>PG:</b> ${pg.length}</span><span><b>Uraian:</b> ${essay.length}</span>${versionPrint?`<span><b>Versi:</b> ${safeText(versionPrint)}</span>`:''}<span><b>Sumber:</b> Server SAS 2026/Admin Pusat</span></div>
       <div class="titlebar">KUNCI PILIHAN GANDA</div>
       <table><thead><tr>${Array.from({length:pairsPerRow},()=>'<th class="num">No</th><th class="key">Kunci</th>').join('')}</tr></thead><tbody>${pgRows}</tbody></table>
       ${essay.length?`<div class="titlebar">KUNCI URAIAN</div><table class="essaytbl"><thead><tr><th class="enum">No</th><th>Kunci Jawaban</th></tr></thead><tbody>${essayRows}</tbody></table>`:''}
-      <div class="foot">Kunci diambil otomatis dari paket soal terbaru pada Server Cadangan yang menjadi sumber bersama Admin Pusat, Admin Sekolah, dan Login Siswa.</div>
+      <div class="foot">Kunci diambil otomatis dari paket soal terbaru pada Server SAS 2026 yang menjadi sumber bersama Admin Pusat, Admin Sekolah, dan Login Siswa.</div>
       <script>window.onload=function(){setTimeout(function(){window.focus();window.print()},250)};<\/script>
     </body></html>`);
     win.document.close();
@@ -6489,7 +6643,7 @@ function sebarKeSekolah(exId){
 async function doSebarKeSekolah(exId){
   if(!D.isPusat)return tt('Hanya Admin Pusat yang dapat mengelola paket soal.','er');
   cMo();
-  tt('Tidak perlu sebar. Soal tersimpan di Server Cadangan dan otomatis terbaca Admin Sekolah serta Siswa.','in');
+  tt('Tidak perlu sebar. Soal tersimpan di Server SAS 2026 dan otomatis terbaca Admin Sekolah serta Siswa.','in');
 }
 
 
@@ -6721,7 +6875,7 @@ async function buatUjian(){
       D.ex=D.ex.map(x=>x.id===exam.id?exam:x);
     }
 
-    hd();cMo();tt(D.isPusat?'Paket ujian tersimpan di Server Cadangan & otomatis terbaca Sekolah/Siswa!':'Paket ujian dibuat & disimpan permanen!');editUjian(id);
+    hd();cMo();tt(D.isPusat?'Paket ujian tersimpan di Server SAS 2026 & otomatis terbaca Sekolah/Siswa!':'Paket ujian dibuat & disimpan permanen!');editUjian(id);
 
   } catch(e) {
 
@@ -6741,17 +6895,17 @@ async function editUjian(eid){
 
   /*
      PERBAIKAN PENTING:
-     Jika dokumen paket di Server Cadangan masih memiliki questions kosong,
+     Jika dokumen paket di Server SAS 2026 masih memiliki questions kosong,
      jangan tampilkan form Edit dalam keadaan kosong. Ambil isi paket lama
-     dari Server Utama HANYA untuk paket yang sedang dibuka, lalu simpan
-     kembali isinya ke Server Cadangan. Server Cadangan tetap menjadi server
+     dari Server Lama HANYA untuk paket yang sedang dibuka, lalu simpan
+     kembali isinya ke Server SAS 2026. Server SAS 2026 tetap menjadi server
      aktif untuk seluruh operasi aplikasi.
   */
   let draftQs=usableQuestionList(ex.draftQuestions);
   let currentQs=usableQuestionList(ex.questions);
 
   // Jangan membuka editor dengan kartu "Teks soal kosong". Jika data aktif
-  // kosong/tidak valid, coba pulihkan paket lengkap dari Server Utama.
+  // kosong/tidak valid, coba pulihkan paket lengkap dari Server Lama.
   if(draftQs.length===0 && currentQs.length===0){
     ld('Memulihkan soal paket...');
     try{
@@ -6771,7 +6925,7 @@ async function editUjian(eid){
           const pos=D.ex.findIndex(e=>e.id===eid);
           if(pos>=0)D.ex[pos]=ex;
           draftQs=oldDraft;currentQs=oldQuestions;
-          tt(recovered.length+' soal berhasil dipulihkan ke Server Cadangan.','ok');
+          tt(recovered.length+' soal berhasil dipulihkan ke Server SAS 2026.','ok');
         }
       }
     }catch(e){
@@ -7334,7 +7488,7 @@ async function publishDraft(eid){
 }
 
 async function syncOnePusatExam(ex){
-  /* Deprecated: paket sudah ditulis langsung ke Server Cadangan.
+  /* Deprecated: paket sudah ditulis langsung ke Server SAS 2026.
      Tidak ada lagi write satu-per-satu ke semua sekolah. */
   return {mode:'direct-backup',ok:1,fail:0};
 }
@@ -7346,11 +7500,11 @@ async function autoSaveExam(eid,msg){
   const ex=D.ex.find(e=>e.id===eid);
   if(!ex){D._savingExam=false;return false;}
   if(!D.isPusat)return tt('Admin Sekolah hanya dapat membaca soal dari server cadangan.','er');
-  ld('Menyimpan soal ke Server Cadangan...');
+  ld('Menyimpan soal ke Server SAS 2026...');
   try{
     await savePusatExamBoth(eid,{questions:JSON.parse(JSON.stringify(D.editQs)),updatedAt:Date.now()},{merge:true});
     ex.questions=JSON.parse(JSON.stringify(D.editQs));
-    if(D.isPusat){ hd();tt(msg+' Tersimpan di Server Cadangan dan otomatis terbaca Sekolah/Siswa.'); }else{hd();tt(msg);}
+    if(D.isPusat){ hd();tt(msg+' Tersimpan di Server SAS 2026 dan otomatis terbaca Sekolah/Siswa.'); }else{hd();tt(msg);}
     D._savingExam=false;return true;
   }catch(e){
     D._savingExam=false;hd();
@@ -7498,7 +7652,7 @@ async function doHapusUjian(eid){
 
     if(!D.isPusat){
 
-      const related=D.rs.filter(r=>r.examId===eid);for(const r of related){await Promise.allSettled([rR(D.sch.npsn).doc(r.id).delete(),(db===backupDb?dbMigrationPrimary:backupDb).collection('schools').doc(D.sch.npsn).collection('results').doc(r.id).delete()]);}
+      const related=D.rs.filter(r=>r.examId===eid);for(const r of related){await Promise.allSettled([rR(D.sch.npsn).doc(r.id).delete(),dbMirrorNoop.collection('schools').doc(D.sch.npsn).collection('results').doc(r.id).delete()]);}
 
       D.rs=D.rs.filter(r=>r.examId!==eid);
 
@@ -7539,7 +7693,7 @@ async function hapusUjianPusat(eid){
    Fitur ini sengaja terpisah dari Import Soal.
    Admin Pusat memilih Kelas + Mapel, lalu upload JSON kunci.
    Kunci langsung menggantikan kunci pada paket yang cocok dan
-   tersimpan di Server Cadangan yang menjadi sumber soal Admin Sekolah/Siswa.
+   tersimpan di Server SAS 2026 yang menjadi sumber soal Admin Sekolah/Siswa.
    Format yang didukung:
    {
      "kelas": 4,
@@ -8176,7 +8330,7 @@ async function hapusNilaiRemedial(rid,npsn){
     ld('Menghapus nilai remedial...');
     await Promise.allSettled([
       rR(npsn).doc(rid).update(payload),
-      (db===backupDb?dbMigrationPrimary:backupDb).collection('schools').doc(npsn).collection('results').doc(rid).update(payload)
+      dbMirrorNoop.collection('schools').doc(npsn).collection('results').doc(rid).update(payload)
     ]);
     delete r.nilaiRemedial;
     delete r.nilaiSebelumRemedial;
@@ -8231,7 +8385,7 @@ async function inputNilaiRemedial(rid,npsn){
     ld('Menyimpan nilai remedial...');
     await Promise.allSettled([
       rR(npsn).doc(rid).update(payload),
-      (db===backupDb?dbMigrationPrimary:backupDb).collection('schools').doc(npsn).collection('results').doc(rid).update(payload)
+      dbMirrorNoop.collection('schools').doc(npsn).collection('results').doc(rid).update(payload)
     ]);
     hd();
     renderHasil($('aC'));
@@ -8253,10 +8407,10 @@ function remedialSyncChecks(){D.remedialForm.studentNis=[...document.querySelect
 function toggleAllRemedialStudents(on){document.querySelectorAll('.rem-stu').forEach(x=>x.checked=on);remedialSyncChecks();}
 function toggleAllRemedialQuestions(on){document.querySelectorAll('.rem-q').forEach(x=>x.checked=on);remedialSyncChecks();}
 /* Jadwal Susulan dan Remedial BOLEH bersamaan karena peserta dapat berbeda. Penyaringan dilakukan di login siswa berdasarkan peserta. */
-async function simpanRemedial(){if(D.isPusat)return tt('Menu remedial hanya untuk Admin Sekolah.','er');remedialSyncChecks();const f=D.remedialForm,k=String(f.kelas),rb=String(f.rombel),m=canonicalMapel(f.mapel),src=(D.ex||[]).find(e=>String(e.id)===String(f.sourceExamId)&&!e.isRemedial);if(!k||!rb||!m||!src)return tt('Lengkapi Kelas, Rombel, Mata Pelajaran, dan sumber soal.','er');if(!f.scheduleDate)return tt('Tanggal remedial wajib diisi.','er');if(!f.questionIds.length)return tt('Ceklis minimal satu soal untuk remedial.','er');if(!f.studentNis.length)return tt('Ceklis minimal satu siswa yang akan remedial.','er');const selected=remedialStudents(k,rb,m).filter(s=>f.studentNis.includes(String(s.nis)));const invalid=selected.filter(s=>!s.baseResult||Number(s.baseResult.score)>=70);if(invalid.length)return tt('Pilih hanya siswa yang sudah memiliki nilai awal di bawah 70 untuk remedial.','er');const baseResultMap={};selected.forEach(s=>{baseResultMap[String(s.nis)]=s.baseResult.id;});const questions=(src.questions||[]).filter(q=>f.questionIds.map(String).includes(String(q.id))).map(q=>JSON.parse(JSON.stringify(q)));const id=remedialDocId(src.id,k,rb);const payload={id,isRemedial:true,examId:id,sourceExamId:src.id,sourceExamName:src.mapel,kelas:Number(k),rombel:rb,mapel:m,questions,assignedNis:f.studentNis.map(String),baseResultMap,scheduleDate:f.scheduleDate,timeLimit:Number(src.timeLimit||30),createdAt:Date.now(),updatedAt:Date.now(),title:`Remedial ${m} - Kelas ${k} Rombel ${rb}`};try{ld('Menyimpan soal remedial...');await remedialR(D.sch.npsn).doc(id).set(payload,{merge:true});const other=(db===backupDb?dbMigrationPrimary:backupDb);await other.collection('schools').doc(D.sch.npsn).collection('remedialExams').doc(id).set(payload,{merge:true});D.remedialExams=await loadSchoolRemedials(D.sch.npsn);hd();tt('Soal remedial berhasil dibuat dan langsung muncul pada login siswa yang dipilih.','ok');renderRemedial($('aC'));}catch(e){hd();tt('Gagal menyimpan remedial: '+e.message,'er');}}
-async function hapusRemedial(id){if(!confirm('Hapus paket remedial ini?'))return;try{ld('Menghapus...');await Promise.allSettled([remedialR(D.sch.npsn).doc(id).delete(),(db===backupDb?dbMigrationPrimary:backupDb).collection('schools').doc(D.sch.npsn).collection('remedialExams').doc(id).delete()]);D.remedialExams=(D.remedialExams||[]).filter(x=>x.id!==id);hd();renderRemedial($('aC'));tt('Paket remedial dihapus.','in');}catch(e){hd();tt('Gagal menghapus: '+e.message,'er');}}
+async function simpanRemedial(){if(D.isPusat)return tt('Menu remedial hanya untuk Admin Sekolah.','er');remedialSyncChecks();const f=D.remedialForm,k=String(f.kelas),rb=String(f.rombel),m=canonicalMapel(f.mapel),src=(D.ex||[]).find(e=>String(e.id)===String(f.sourceExamId)&&!e.isRemedial);if(!k||!rb||!m||!src)return tt('Lengkapi Kelas, Rombel, Mata Pelajaran, dan sumber soal.','er');if(!f.scheduleDate)return tt('Tanggal remedial wajib diisi.','er');if(!f.questionIds.length)return tt('Ceklis minimal satu soal untuk remedial.','er');if(!f.studentNis.length)return tt('Ceklis minimal satu siswa yang akan remedial.','er');const selected=remedialStudents(k,rb,m).filter(s=>f.studentNis.includes(String(s.nis)));const invalid=selected.filter(s=>!s.baseResult||Number(s.baseResult.score)>=70);if(invalid.length)return tt('Pilih hanya siswa yang sudah memiliki nilai awal di bawah 70 untuk remedial.','er');const baseResultMap={};selected.forEach(s=>{baseResultMap[String(s.nis)]=s.baseResult.id;});const questions=(src.questions||[]).filter(q=>f.questionIds.map(String).includes(String(q.id))).map(q=>JSON.parse(JSON.stringify(q)));const id=remedialDocId(src.id,k,rb);const payload={id,isRemedial:true,examId:id,sourceExamId:src.id,sourceExamName:src.mapel,kelas:Number(k),rombel:rb,mapel:m,questions,assignedNis:f.studentNis.map(String),baseResultMap,scheduleDate:f.scheduleDate,timeLimit:Number(src.timeLimit||30),createdAt:Date.now(),updatedAt:Date.now(),title:`Remedial ${m} - Kelas ${k} Rombel ${rb}`};try{ld('Menyimpan soal remedial...');await remedialR(D.sch.npsn).doc(id).set(payload,{merge:true});const other=dbMirrorNoop;await other.collection('schools').doc(D.sch.npsn).collection('remedialExams').doc(id).set(payload,{merge:true});D.remedialExams=await loadSchoolRemedials(D.sch.npsn);hd();tt('Soal remedial berhasil dibuat dan langsung muncul pada login siswa yang dipilih.','ok');renderRemedial($('aC'));}catch(e){hd();tt('Gagal menyimpan remedial: '+e.message,'er');}}
+async function hapusRemedial(id){if(!confirm('Hapus paket remedial ini?'))return;try{ld('Menghapus...');await Promise.allSettled([remedialR(D.sch.npsn).doc(id).delete(),dbMirrorNoop.collection('schools').doc(D.sch.npsn).collection('remedialExams').doc(id).delete()]);D.remedialExams=(D.remedialExams||[]).filter(x=>x.id!==id);hd();renderRemedial($('aC'));tt('Paket remedial dihapus.','in');}catch(e){hd();tt('Gagal menghapus: '+e.message,'er');}}
 /* Edit jadwal remedial tidak memeriksa bentrok dengan Susulan. */
-async function editJadwalRemedial(id){if(D.isPusat)return tt('Jadwal remedial hanya dapat diedit Admin Sekolah.','er');const ex=(D.remedialExams||[]).find(x=>String(x.id)===String(id));if(!ex)return tt('Paket remedial tidak ditemukan.','er');const sekarang=String(ex.scheduleDate||todayRemedialDate());const tanggal=prompt('Edit tanggal remedial\n\nTanggal saat ini: '+sekarang+'\nMasukkan tanggal baru (YYYY-MM-DD):',sekarang);if(tanggal===null)return;const baru=String(tanggal).trim();if(!/^\d{4}-\d{2}-\d{2}$/.test(baru))return tt('Format tanggal harus YYYY-MM-DD.','er');const src=(D.ex||[]).find(e=>String(e.id)===String(ex.sourceExamId)&&!e.isRemedial);if(baru===sekarang)return tt('Tanggal remedial tidak berubah.','in');const payload={scheduleDate:baru,updatedAt:Date.now()};try{ld('Menyimpan perubahan jadwal remedial...');const other=(db===backupDb?dbMigrationPrimary:backupDb);await Promise.all([remedialR(D.sch.npsn).doc(id).set(payload,{merge:true}),other.collection('schools').doc(D.sch.npsn).collection('remedialExams').doc(id).set(payload,{merge:true})]);ex.scheduleDate=baru;ex.updatedAt=payload.updatedAt;hd();renderRemedial($('aC'));tt('Jadwal remedial berhasil diubah menjadi '+baru+'.','ok');}catch(e){hd();tt('Gagal mengubah jadwal remedial: '+e.message,'er');}}
+async function editJadwalRemedial(id){if(D.isPusat)return tt('Jadwal remedial hanya dapat diedit Admin Sekolah.','er');const ex=(D.remedialExams||[]).find(x=>String(x.id)===String(id));if(!ex)return tt('Paket remedial tidak ditemukan.','er');const sekarang=String(ex.scheduleDate||todayRemedialDate());const tanggal=prompt('Edit tanggal remedial\n\nTanggal saat ini: '+sekarang+'\nMasukkan tanggal baru (YYYY-MM-DD):',sekarang);if(tanggal===null)return;const baru=String(tanggal).trim();if(!/^\d{4}-\d{2}-\d{2}$/.test(baru))return tt('Format tanggal harus YYYY-MM-DD.','er');const src=(D.ex||[]).find(e=>String(e.id)===String(ex.sourceExamId)&&!e.isRemedial);if(baru===sekarang)return tt('Tanggal remedial tidak berubah.','in');const payload={scheduleDate:baru,updatedAt:Date.now()};try{ld('Menyimpan perubahan jadwal remedial...');const other=dbMirrorNoop;await Promise.all([remedialR(D.sch.npsn).doc(id).set(payload,{merge:true}),other.collection('schools').doc(D.sch.npsn).collection('remedialExams').doc(id).set(payload,{merge:true})]);ex.scheduleDate=baru;ex.updatedAt=payload.updatedAt;hd();renderRemedial($('aC'));tt('Jadwal remedial berhasil diubah menjadi '+baru+'.','ok');}catch(e){hd();tt('Gagal mengubah jadwal remedial: '+e.message,'er');}}
 function renderRemedial(c){if(D.isPusat){c.innerHTML='<div class="asu"><div class="cd" style="padding:30px;text-align:center"><b>Remedial dikelola Admin Sekolah.</b></div></div>';return;}if(!D.remedialForm||!D.remedialForm.scheduleDate)remedialFormReset();const f=D.remedialForm,k=f.kelas||'',rb=f.rombel||'',m=f.mapel||'',srcId=f.sourceExamId||'',classes=remedialClassList(),roms=k?remedialRombelList(k):[],maps=k?remedialMapelList(k):[],sources=(k&&m)?remedialSourceList(k,m):[],src=sources.find(e=>String(e.id)===String(srcId))||null,students=(k&&rb&&m)?remedialStudents(k,rb,m):[];if(!f.studentNis.length)f.studentNis=students.filter(s=>Number(s.baseResult?.score??999)<70).map(s=>String(s.nis));let h=`<div class="asu"><div class="mb-4"><h2 style="font-size:1.5rem">Soal Remedial</h2><p style="color:var(--mt);font-size:.8rem">Semua pengaturan dilakukan Admin Sekolah. Soal hanya referensi dari paket Admin Pusat lalu dipilih beberapa soal untuk Kelas/Rombel dan siswa tertentu.</p></div><div class="cd" style="padding:18px;margin-bottom:16px"><div class="grid gap-3" style="grid-template-columns:repeat(auto-fit,minmax(180px,1fr))"><div><label class="block mb-1 font-bold">Kelas</label><select class="ip" onchange="D.remedialForm.kelas=this.value;D.remedialForm.rombel='';D.remedialForm.mapel='';D.remedialForm.sourceExamId='';D.remedialForm.studentNis=[];D.remedialForm.questionIds=[];renderRemedial($('aC'))"><option value="">-- Pilih Kelas --</option>${classes.map(x=>`<option value="${x}" ${String(k)===String(x)?'selected':''}>Kelas ${x}</option>`).join('')}</select></div><div><label class="block mb-1 font-bold">Rombel</label><select class="ip" ${k?'':'disabled'} onchange="D.remedialForm.rombel=this.value;D.remedialForm.studentNis=[];renderRemedial($('aC'))"><option value="">-- Pilih Rombel --</option>${roms.map(x=>`<option value="${x}" ${String(rb)===String(x)?'selected':''}>Rombel ${x}</option>`).join('')}</select></div><div><label class="block mb-1 font-bold">Mata Pelajaran</label><select class="ip" ${k&&rb?'':'disabled'} onchange="D.remedialForm.mapel=this.value;D.remedialForm.sourceExamId='';D.remedialForm.studentNis=[];D.remedialForm.questionIds=[];renderRemedial($('aC'))"><option value="">-- Pilih Mapel --</option>${maps.map(x=>`<option value="${x}" ${m===x?'selected':''}>${x}</option>`).join('')}</select></div><div><label class="block mb-1 font-bold">Tanggal Remedial</label><input class="ip" type="date" value="${f.scheduleDate}" onchange="D.remedialForm.scheduleDate=this.value"></div></div></div>`;if(k&&rb&&m){h+=`<div class="cd" style="padding:18px;margin-bottom:16px"><label class="block mb-1 font-bold">Paket Soal Admin Pusat sebagai Referensi</label><select class="ip" onchange="D.remedialForm.sourceExamId=this.value;D.remedialForm.questionIds=[];renderRemedial($('aC'))"><option value="">-- Pilih Paket Soal --</option>${sources.map(e=>`<option value="${e.id}" ${srcId===String(e.id)?'selected':''}>${e.mapel} · ${e.questions.length} soal</option>`).join('')}</select></div>`;h+=`<div class="cd" style="padding:18px;margin-bottom:16px"><div class="flex items-center justify-between flex-wrap gap-2 mb-3"><div><b>Siswa yang akan remedial</b><p style="font-size:.74rem;color:var(--mt)">Yang nilai terakhirnya di bawah 70 otomatis dicentang.</p></div><div class="flex gap-2"><button class="bt bt3 bts" onclick="toggleAllRemedialStudents(true)">Cek Semua</button><button class="bt bt4 bts" onclick="toggleAllRemedialStudents(false)">Kosongkan</button></div></div>${students.length?students.map(s=>{const checked=f.studentNis.map(String).includes(String(s.nis));const sc=s.baseResult?String(s.baseResult.score):'-';return `<label class="cd" style="padding:9px 12px;margin-bottom:6px;display:flex;align-items:center;gap:10px"><input type="checkbox" class="rem-stu" value="${s.nis}" ${checked?'checked':''} onchange="remedialSyncChecks()"><span style="flex:1"><b>${s.nama}</b><small style="display:block;color:var(--mt)">NIS ${s.nis} · Nilai ${sc}</small></span></label>`}).join(''):`<p style="color:var(--mt);text-align:center;padding:20px">Belum ada siswa pada kelas/rombel ini.</p>`}</div>`;h+=`<div class="cd" style="padding:18px;margin-bottom:16px"><div class="flex items-center justify-between flex-wrap gap-2 mb-3"><div><b>Pilih Soal Remedial</b><p style="font-size:.74rem;color:var(--mt)">Ceklis beberapa soal saja dari paket Admin Pusat.</p></div><div class="flex gap-2"><button class="bt bt3 bts" onclick="toggleAllRemedialQuestions(true)">Cek Semua</button><button class="bt bt4 bts" onclick="toggleAllRemedialQuestions(false)">Kosongkan</button></div></div>${src?(src.questions||[]).map((q,i)=>`<label class="cd" style="padding:10px 12px;margin-bottom:7px;display:flex;gap:10px;align-items:flex-start"><input type="checkbox" class="rem-q" value="${q.id}" ${f.questionIds.map(String).includes(String(q.id))?'checked':''} onchange="remedialSyncChecks()"><span><b>Soal ${i+1}</b><small style="display:block;margin-top:3px">${String(q.text||'').slice(0,220)}${String(q.text||'').length>220?'…':''}</small></span></label>`).join(''):`<p style="color:var(--mt);text-align:center;padding:20px">Pilih paket soal terlebih dahulu.</p>`}</div><div class="flex justify-end"><button class="bt bt1" onclick="simpanRemedial()"><i class="fas fa-save"></i> Simpan & Tampilkan ke Login Siswa</button></div>`;}const mine=(D.remedialExams||[]).filter(e=>!k||String(e.kelas)===String(k)).filter(e=>!rb||String(e.rombel||'-')===String(rb));h+=`<div style="margin-top:24px"><h3 style="font-size:1.05rem;margin-bottom:10px">Paket Remedial yang Sudah Dibuat</h3>${mine.length?mine.map(e=>`<div class="cd" style="padding:12px 15px;margin-bottom:7px;display:flex;justify-content:space-between;gap:10px;align-items:center"><div><b>${e.title||('Remedial '+e.mapel)}</b><small style="display:block;color:var(--mt)">Kelas ${e.kelas} · Rombel ${e.rombel} · ${e.questions?.length||0} soal · ${e.assignedNis?.length||0} siswa</small></div><button class="bt bt2 btx" onclick="editJadwalRemedial('${e.id}')" title="Edit tanggal jadwal remedial"><i class="fas fa-calendar-alt"></i></button><button class="bt bt4 btx" onclick="hapusRemedial('${e.id}')" title="Hapus paket remedial"><i class="fas fa-trash"></i></button></div>`).join(''):`<div class="cd" style="padding:18px;text-align:center;color:var(--mt)">Belum ada paket remedial.</div>`}</div></div>`;c.innerHTML=h;}
 function remedialEssayArray(r){
   if(!r)return [];
@@ -8369,7 +8523,7 @@ async function pindahkanUraianRemedialYangTerlanjurMasukSoalUtama(r,rem){
     hasRemedial:true,
     remedialExamId:r.remedialExamId
   };
-  const otherDb=(db===backupDb?dbMigrationPrimary:backupDb);
+  const otherDb=dbMirrorNoop;
   const schoolNpsn=r.schoolNpsn||D.sch.npsn;
   const writes=await Promise.allSettled([
     rR(schoolNpsn).doc(r.id).update(payload),
@@ -8430,7 +8584,7 @@ function normalizeRemedialEssayRows(r){
 
 async function loadPendingRemedialCorrections(npsn){
   if(!npsn)return [];
-  const otherDb=(db===backupDb?dbMigrationPrimary:backupDb);
+  const otherDb=dbMirrorNoop;
 
   // Ambil hasil dari database sekolah berdasarkan NPSN yang sedang login.
   // Kita juga membaca data siswa dan paket remedial agar data lama yang
@@ -9162,7 +9316,7 @@ async function cRekapPDF(filterKelas, filterMapel, filterRombel){
   hd();  
   box.style.left='-9999px';box.style.zIndex='-1'; 
 } 
-async function doHapusHasil(rid,npsn){ld('Menghapus...');try{await Promise.allSettled([rR(npsn).doc(rid).delete(),(db===backupDb?dbMigrationPrimary:backupDb).collection('schools').doc(npsn).collection('results').doc(rid).delete()]);if(!D.isPusat){D.rs=D.rs.filter(r=>r.id!==rid);}else{D.allResults=D.allResults.filter(r=>r.id!==rid);}hd();renderHasil($('aC'));tt('Dihapus!');}catch(e){hd();tt('Gagal: '+e.message,'er')}} 
+async function doHapusHasil(rid,npsn){ld('Menghapus...');try{await Promise.allSettled([rR(npsn).doc(rid).delete(),dbMirrorNoop.collection('schools').doc(npsn).collection('results').doc(rid).delete()]);if(!D.isPusat){D.rs=D.rs.filter(r=>r.id!==rid);}else{D.allResults=D.allResults.filter(r=>r.id!==rid);}hd();renderHasil($('aC'));tt('Dihapus!');}catch(e){hd();tt('Gagal: '+e.message,'er')}} 
 async function hitungUlangHasilSiswa(rid,npsn){
   if(D.isPusat)return tt('Fitur Hitung Ulang hanya tersedia untuk Admin Sekolah.','er');
   const r=D.rs.find(x=>x.id===rid);
@@ -9173,7 +9327,7 @@ async function hitungUlangHasilSiswa(rid,npsn){
   ld('Mengambil kunci terbaru...');
   try{
     const snap=await soalR().doc(r.examId).get();
-    if(!snap.exists){hd();return tt('Paket soal tidak ditemukan di Server Cadangan.','er');}
+    if(!snap.exists){hd();return tt('Paket soal tidak ditemukan di Server SAS 2026.','er');}
     const ex=normalizeExamRecord({id:snap.id,...snap.data()});
     const effectiveOverride=await loadEffectiveKeyOverride(npsp,r.examId,r.kelas,r.rombel||'-',r.nis||'');
     const effectiveEx=applySchoolKeyOverride(ex,effectiveOverride);
@@ -9206,7 +9360,7 @@ async function hitungUlangHasilSiswa(rid,npsn){
     const payload={pg:r.pg||[],correct:r.correct,autoScore:r.autoScore,essayScore:r.essayScore,score:r.score,recalculatedAt:r.recalculatedAt,recalculatedBy:r.recalculatedBy};
     await Promise.allSettled([
       rR(npsn).doc(rid).update(payload),
-      (db===backupDb?dbMigrationPrimary:backupDb).collection('schools').doc(npsn).collection('results').doc(rid).update(payload)
+      dbMirrorNoop.collection('schools').doc(npsn).collection('results').doc(rid).update(payload)
     ]);
     hd();
     renderHasil($('aC'));
@@ -9292,7 +9446,7 @@ async function sinkronKunciTerbaruKeHasil(r,npsn){
       };
       await Promise.allSettled([
         rR(npsn).doc(r.id).update(payload),
-        (db===backupDb?dbMigrationPrimary:backupDb).collection('schools').doc(npsn).collection('results').doc(r.id).update(payload)
+        dbMirrorNoop.collection('schools').doc(npsn).collection('results').doc(r.id).update(payload)
       ]);
     }
     return updated;
@@ -9432,7 +9586,7 @@ async function pulihkanUraianUjianPertama(r,npsn){
     payload.remedialCorrectedAt=firebase.firestore.FieldValue.delete();
   }
 
-  const otherDb=(db===backupDb?dbMigrationPrimary:backupDb);
+  const otherDb=dbMirrorNoop;
   try{
     await Promise.allSettled([
       rR(npsn).doc(r.id).update(payload),
@@ -9559,7 +9713,7 @@ async function simpanKoreksi(rid,npsn,mode='normal'){
     const payload={remedialEssays:esArr,remedialPg:pgArr,nilaiRemedial:remedialScore,nilaiSebelumRemedial:dasar,score:finalScore,hasRemedial:true,remedialPendingCorrection:false,remedialCorrectedAt:correctedAt,remedialCorrect:cor,remedialAutoScore:pgScore,remedialEssayScore:essayAvg};
     Object.assign(r,payload);
     ld('Menyimpan koreksi uraian remedial...');
-    const otherDb=(db===backupDb?dbMigrationPrimary:backupDb);
+    const otherDb=dbMirrorNoop;
     const writeTargets=[
       rR(npsn).doc(rid).update(payload),
       otherDb.collection('schools').doc(npsn).collection('results').doc(rid).update(payload)
@@ -9620,7 +9774,7 @@ async function simpanKoreksi(rid,npsn,mode='normal'){
   ld('Menyimpan...');
   await Promise.allSettled([
     rR(npsn).doc(rid).update(normalPatch),
-    (db===backupDb?dbMigrationPrimary:backupDb).collection('schools').doc(npsn).collection('results').doc(rid).update(normalPatch)
+    dbMirrorNoop.collection('schools').doc(npsn).collection('results').doc(rid).update(normalPatch)
   ]);
   hd();cMo();renderHasil($('aC'));tt('Koreksi ujian pertama disimpan! Nilai awal: '+finalScore+(hasRemedial?' · Nilai akhir tetap dihitung dari remedial.':''));
 }
@@ -9918,17 +10072,17 @@ function renderSD(){
   setActiveServer(ACTIVE_SERVER);
   go('pH');
   renderServerPicker();
-  console.info('[SERVER] Server aktif: '+serverLabel()+'. Soal Pusat disinkronkan ke Server Utama & Server Cadangan.');
+  console.info('[SERVER] Server aktif: '+serverLabel()+'. Soal Pusat disinkronkan ke Server Lama & Server SAS 2026.');
 })();
 </script> 
 <script>
 (function(){
   let shown=false;
   const timer=setInterval(()=>{
-    try{ if(window.D && D.isPusat && !shown){ shown=true; showMigrationPanel(); } }catch(_e){}
+    try{ if(typeof D!=='undefined' && D.isPusat && !shown){ shown=true; showMigrationPanel(); } }catch(_e){}
   },1500);
   setTimeout(()=>clearInterval(timer),30*60*1000);
 })();
 </script>
 </body> 
-</html> 
+</html>
