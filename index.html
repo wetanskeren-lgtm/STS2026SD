@@ -8105,7 +8105,7 @@ function showImportKunciJSON(){
   if(!D.isPusat)return tt('Upload kunci JSON hanya dapat dilakukan di Admin Pusat.','er');
 
   const kelasOpts=KL.map(k=>`<option value="${k.v}">Kelas ${k.l}</option>`).join('');
-  const mapelOpts=MP.filter(m=>!isSimulasiMapel(m.v)).map(m=>`<option value="${m.v}">${m.l}</option>`).join('');
+  const mapelOpts=MP.map(m=>`<option value="${m.v}">${m.l}</option>`).join('');
 
   oMo(`<div>
     <div class="flex items-center justify-between mb-4">
@@ -8148,10 +8148,11 @@ function showImportKunciJSON(){
     </div>
     <script>
       setTimeout(function(){
-        const km=document.getElementById('keyMapel'),wrap=document.getElementById('keyVersionWrap');
+        const km=document.getElementById('keyMapel'),wrap=document.getElementById('keyVersionWrap'),kk=document.getElementById('keyKelas');
         if(km&&wrap){
-          const sync=function(){wrap.style.display=isPendidikanPancasila(km.value)?'block':'none';};
+          const sync=function(){wrap.style.display=isPendidikanPancasila(km.value)?'block':'none';if(kk&&isSimulasiMapel(km.value))kk.value='SIMULASI';else if(kk&&kk.value==='SIMULASI')kk.value='';};
           km.addEventListener('change',sync); sync();
+          if(kk)kk.addEventListener('change',function(){if(kk.value==='SIMULASI')km.value='Simulasi';else if(isSimulasiMapel(km.value))km.value='';sync();});
         }
       },0);
     <\/script>
@@ -8211,7 +8212,7 @@ function showContohKunciJSON(){
     </div>
     <div style="background:#FFF7ED;border:2px solid #FDBA74;border-radius:12px;padding:12px;margin-bottom:12px;font-size:.78rem;color:#9A3412">
       <b>Catatan:</b> untuk PG gunakan A/B/C/D atau index 0/1/2/3.
-      Untuk uraian gunakan <b>key</b>. Nomor soal dimulai dari 1.
+      Untuk uraian gunakan <b>key</b>. Nomor soal dimulai dari 1.<br>Untuk <b>Simulasi</b>: pilih Mapel Simulasi (Kelas otomatis "Simulasi 3–6"), atau di JSON tulis <code>"kelas":"SIMULASI","mapel":"Simulasi"</code>.
     </div>
     <textarea id="contohKunciTA" class="json-ta" readonly style="min-height:300px">${JSON.stringify(contoh,null,2)}</textarea>
     <div class="flex gap-2 mt-3">
@@ -8243,6 +8244,8 @@ function sameStudentAnswer(a,b){
   const nb=normalizeStudentAnswer(b);
   return na!==null && nb!==null && na===nb;
 }
+
+function keyKelasLabel(k){return String(k)==='SIMULASI'?'Simulasi (Kelas 3–6)':'Kelas '+k;}
 
 function normalizeKeyMapel(v){
   return canonicalMapel(String(v||'').trim());
@@ -8282,12 +8285,13 @@ function extractUploadedKeyItems(data){
 function validateAndUploadKunciJSON(){
   if(!D.isPusat)return tt('Upload kunci hanya dapat dilakukan di Admin Pusat.','er');
 
-  const kelasSel=normalizeKeyKelas($('keyKelas')?.value);
   const mapelSel=normalizeKeyMapel($('keyMapel')?.value);
+  const kelasSel=isSimulasiMapel(mapelSel)?'SIMULASI':normalizeKeyKelas($('keyKelas')?.value);
   const versionSel=isPendidikanPancasila(mapelSel)?normalizeExamVersion($('keyVersion')?.value):'';
   const raw=($('keyJsonTA')?.value||'').trim();
   if(!kelasSel)return tt('Pilih Kelas terlebih dahulu.','er');
   if(!mapelSel)return tt('Pilih Mapel terlebih dahulu.','er');
+  if(String(kelasSel)==='SIMULASI'&&!isSimulasiMapel(mapelSel))return tt('Kelas Simulasi hanya untuk mapel Simulasi.','er');
   if(isPendidikanPancasila(mapelSel)&&!versionSel)return tt('Untuk Pendidikan Pancasila, pilih 🟦 SOAL LAMA atau 🟩 SOAL BARU terlebih dahulu.','er');
   if(!raw)return tt('Upload atau paste file JSON kunci terlebih dahulu.','er');
 
@@ -8337,12 +8341,12 @@ function validateAndUploadKunciJSON(){
   });
 
   if(!matches.length){
-    return tt(`Paket ${targetM} Kelas ${targetK} tidak ditemukan di Admin Pusat.`,'er');
+    return tt(`Paket ${targetM} ${keyKelasLabel(targetK)} tidak ditemukan di Admin Pusat.`,'er');
   }
 
   const preview=`<div style="background:#F0FDF4;border:2px solid var(--ok);border-radius:12px;padding:14px">
     <p style="font-weight:800;color:#166534;margin-bottom:7px"><i class="fas fa-check-circle mr-1"></i> Kunci siap diterapkan</p>
-    <p style="font-size:.8rem;color:#166534">${clean.length} nomor kunci · ${matches.length} paket ${targetM} Kelas ${targetK} akan diperbarui.</p>
+    <p style="font-size:.8rem;color:#166534">${clean.length} nomor kunci · ${matches.length} paket ${targetM} ${keyKelasLabel(targetK)} akan diperbarui.</p>
     <p style="font-size:.75rem;color:#166534;margin-top:5px">Soal, opsi, gambar, jadwal, dan ID soal tidak diubah. Hanya field kunci jawaban yang diganti.</p>
   </div>`;
   $('keyJsonPreview').innerHTML=preview+`<button class="bt bt1 bts w-full justify-center mt-3" onclick="doUploadKunciJSON()"><i class="fas fa-cloud-upload-alt"></i> Terapkan Kunci Sekarang</button>`;
@@ -8415,7 +8419,7 @@ async function doUploadKunciJSON(){
   if(!p)return tt('Belum ada kunci yang divalidasi.','er');
 
   D._savingExam=true;
-  ld(`Menerapkan kunci ${p.mapel} Kelas ${p.kelas}...`);
+  ld(`Menerapkan kunci ${p.mapel} ${keyKelasLabel(p.kelas)}...`);
   let totalChanged=0,totalSkipped=0,ok=0;
   try{
     for(const ex of (D.ex||[]).filter(ex=>{
@@ -8429,7 +8433,7 @@ async function doUploadKunciJSON(){
     window._pendingKeyImport=null;
     D._savingExam=false;
     hd();cMo();
-    tt(`Kunci berhasil diterapkan: ${totalChanged} jawaban pada ${ok} paket ${p.mapel} Kelas ${p.kelas}.`,'ok');
+    tt(`Kunci berhasil diterapkan: ${totalChanged} jawaban pada ${ok} paket ${p.mapel} ${keyKelasLabel(p.kelas)}.`,'ok');
     renderSoal($('aC'));
   }catch(e){
     D._savingExam=false;hd();
