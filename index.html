@@ -2973,7 +2973,11 @@ async function getAssignedPusatExamsForStudent(npsn,kelas,rombel){
 
   examSnap.docs.forEach(d=>{
     const ex=normalizeExamRecord({id:d.id,...d.data()});
-    if(!ex || String(ex.kelas)!==String(kelas))return;
+    if(!ex)return;
+    /* Paket Simulasi tersimpan dengan kelas 'SIMULASI' (untuk Kelas 3-6), jadi tidak boleh
+       dibandingkan langsung dengan kelas siswa. Paket lain tetap harus sama kelasnya. */
+    if(isSimulasiExam(ex)){ if(![3,4,5,6].includes(parseInt(kelas,10)))return; }
+    else if(String(ex.kelas)!==String(kelas))return;
 
     const susulanDate=getSusulanScheduleDate(ex);
     const susulanHariIni=isValidScheduleDate(susulanDate) && susulanDate===today;
