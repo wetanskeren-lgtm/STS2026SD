@@ -4091,7 +4091,9 @@ async function logS(){
 
   D.st=stu;
   ld('Menyiapkan ujian offline...');
-  prepareStudentOfflineCache(stu).finally(()=>startEx(exId));
+  /* Batasi waktu tunggu: unduhan gambar offline berjalan terus di latar belakang,
+     ujian tidak lagi menunggu gambar yang lambat/mati (maks. 5 detik). */
+  Promise.race([prepareStudentOfflineCache(stu).catch(()=>{}),new Promise(r=>setTimeout(r,5000))]).finally(()=>{startEx(exId).catch(e=>{hd();console.error('[UJIAN]',e);tt('Gagal menyiapkan ujian: '+(e.message||e),'er');});});
 
 }
 
@@ -4562,24 +4564,24 @@ async function startEx(id){
       ex=makeStudentSusulanExam(ex);
     }
   }
-  if(!ex||!ex.questions||!ex.questions.length)return tt('Ujian belum dipilihkan soal oleh Admin Sekolah untuk kelas/rombel Anda.','er');
+  if(!ex||!ex.questions||!ex.questions.length){hd();return tt('Ujian belum dipilihkan soal oleh Admin Sekolah untuk kelas/rombel Anda.','er');}
   /*
      Ujian Susulan berasal langsung dari paket Pusat. Karena itu Susulan
      TIDAK membutuhkan schoolAssignmentId seperti Ujian Utama.
      Remedial juga tetap memakai aturan lamanya.
   */
-  if(!D.isPusat && !ex.isRemedial && !ex.isSusulan && !ex.schoolAssignmentId){
-    return tt('Ujian ini belum diatur untuk Kelas/Rombel Anda.','er');
+  if(!D.isPusat && !ex.isRemedial && !ex.isSusulan && !isSimulasiExam(ex) && !ex.schoolAssignmentId){
+    hd();return tt('Ujian ini belum diatur untuk Kelas/Rombel Anda.','er');
   }
-  if(!isStudentEligibleForExam(D.st,ex))return tt(isSimulasiExam(ex)?'Ujian Simulasi hanya untuk siswa Kelas 3, 4, 5, atau 6.':'Ujian ini bukan untuk kelas Anda.','er');
-  if(D.st&&!isExamScheduledTodayForStudent(ex,D.st))return tt('Mapel ini belum dijadwalkan untuk hari ini.','er');
+  if(!isStudentEligibleForExam(D.st,ex)){hd();return tt(isSimulasiExam(ex)?'Ujian Simulasi hanya untuk siswa Kelas 3, 4, 5, atau 6.':'Ujian ini bukan untuk kelas Anda.','er');}
+  if(D.st&&!isExamScheduledTodayForStudent(ex,D.st)){hd();return tt('Mapel ini belum dijadwalkan untuk hari ini.','er');}
 
   const gate=examGate(ex);
-  if(!gate.allowed){showExamLocked(ex,gate);return;}
+  if(!gate.allowed){hd();showExamLocked(ex,gate);return;}
 
   ld('Memverifikasi data ujian...');
   try{
-    const snap=await rR(D.sch.npsn).where('nis','==',D.st.nis).where('examId','==',id).get();
+    const snap=await withTimeout(rR(D.sch.npsn).where('nis','==',D.st.nis).where('examId','==',id).get(),15000,'Koneksi lambat, coba lagi.');
     // Ujian utama dan susulan sama-sama hanya boleh menghasilkan satu
     // hasil murni. Susulan hanya lolos jika hasil ujian utama belum ada.
     // REMEDIAL boleh dikerjakan ulang karena hasilnya selalu meng-update
@@ -4598,7 +4600,8 @@ async function startEx(id){
 
   // Gunakan paket Pusat sebagai sumber soal, lalu terapkan override kunci
   // lokal untuk sekolah + kelas + rombel siswa ini saja.
-  const schoolOverride=ex.isRemedial?null:await loadEffectiveKeyOverride(D.sch.npsn,ex.id,D.st.kelas,D.st.rombel||'-',D.st.nis||'');
+  let schoolOverride=null;
+  if(!ex.isRemedial){try{schoolOverride=await withTimeout(loadEffectiveKeyOverride(D.sch.npsn,ex.id,D.st.kelas,D.st.rombel||'-',D.st.nis||''),10000,'Kunci sekolah terlalu lama.');}catch(_e){console.warn('[UJIAN] override kunci dilewati:',_e);schoolOverride=null;}}
   const lockedExam=ex.isRemedial?JSON.parse(JSON.stringify(ex)):applySchoolKeyOverride(ex,schoolOverride);
   D.cEx=lockedExam;D.cQ=0;D.tL=lockedExam.timeLimit*60;D.an={};
 
