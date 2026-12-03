@@ -3156,11 +3156,14 @@ async function regSc(){
 
 
 async function loadAllSchools(){
-
-  const snap=await db.collection('schools').where('isPusat','==',false).get();
-
-  D.allSchools=snap.docs.map(d=>({id:d.id,...d.data()}));
-
+  /* Ambil semua dokumen sekolah, lalu saring di sini: buang PUSAT dan dokumen kosong.
+     Sekolah yang dibuat versi aplikasi lain (tanpa field isPusat) tetap ikut tampil. */
+  const snap=await db.collection('schools').get();
+  D.allSchools=snap.docs
+    .map(d=>({...(d.data()||{}),id:d.id}))
+    .filter(x=>x.id!=='PUSAT'&&x.isPusat!==true&&(x.nama||x.adminUser))
+    .map(x=>({...x,npsn:String(x.npsn||x.id)}))
+    .sort((a,b)=>String(a.npsn).localeCompare(String(b.npsn)));
 }
 
 async function loadAllResults(){
@@ -10089,9 +10092,9 @@ async function doImportSiswaJSON(){
  
 /* ===== DAFTAR SEKOLAH ===== */ 
 function renderDaftarSekolah(c){ 
-  let h=`<div class="asu"><h2 style="font-size:1.5rem;margin-bottom:16px"><i class="fas fa-school mr-2" style="color:var(--ac)"></i>Daftar Sekolah</h2>`; 
+  let h=`<div class="asu"><h2 style="font-size:1.5rem;margin-bottom:16px"><i class="fas fa-school mr-2" style="color:var(--ac)"></i>Daftar Sekolah <span style="font-size:.9rem;font-weight:600;opacity:.8">(${D.allSchools.length})</span></h2><div class="flex gap-2 flex-wrap" style="margin-bottom:14px"><button class="bt bt2 bts" onclick="muatUlangDaftarSekolah()"><i class="fas fa-rotate"></i> Muat Ulang</button><button class="bt bt1 bts" onclick="tarikDataLamaSekolah()"><i class="fas fa-cloud-arrow-down"></i> Tarik Data Lama</button></div>`; 
   if(D.allSchools.length===0){h+=`<div class="cd" style="text-align:center;padding:40px"><p style="color:var(--mt)">Belum ada sekolah.</p></div>`;} 
-  else{h+=`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:.85rem"><thead><tr style="background:var(--bg)"><th style="padding:10px;text-align:left;border-bottom:2px solid var(--bd)">NPSN</th><th style="padding:10px;text-align:left;border-bottom:2px solid var(--bd)">Nama</th><th style="padding:10px;text-align:left;border-bottom:2px solid var(--bd)">Kota</th><th style="padding:10px;text-align:left;border-bottom:2px solid var(--bd)">Username</th><th style="padding:10px;text-align:left;border-bottom:2px solid var(--bd)">Password</th><th style="padding:10px;text-align:center;border-bottom:2px solid var(--bd)">Aksi</th></tr></thead><tbody>`; 
+  else{h+=`<div style="overflow-x:auto;background:#fff;border-radius:14px;padding:6px"><table style="width:100%;border-collapse:collapse;font-size:.85rem"><thead><tr style="background:var(--bg)"><th style="padding:10px;text-align:left;border-bottom:2px solid var(--bd)">NPSN</th><th style="padding:10px;text-align:left;border-bottom:2px solid var(--bd)">Nama</th><th style="padding:10px;text-align:left;border-bottom:2px solid var(--bd)">Kota</th><th style="padding:10px;text-align:left;border-bottom:2px solid var(--bd)">Username</th><th style="padding:10px;text-align:left;border-bottom:2px solid var(--bd)">Password</th><th style="padding:10px;text-align:center;border-bottom:2px solid var(--bd)">Aksi</th></tr></thead><tbody>`; 
     D.allSchools.forEach(s=>{ 
       h+=`<tr> 
         <td style="padding:8px 10px;border-bottom:1px solid var(--bd);font-weight:700">${s.npsn}</td> 
@@ -10109,6 +10112,38 @@ function renderDaftarSekolah(c){
     h+=`</tbody></table></div>`;}h+=`</div>`;c.innerHTML=h; 
 } 
  
+
+
+/* ===== MUAT ULANG & TARIK DATA LAMA (Admin Pusat) ===== */
+async function muatUlangDaftarSekolah(){
+  ld('Memuat daftar sekolah...');
+  try{
+    await loadAllSchools();
+    hd();renderDaftarSekolah($('aC'));
+    tt('Daftar sekolah diperbarui: '+D.allSchools.length+' sekolah.','ok');
+  }catch(e){hd();tt('Gagal memuat: '+(e.message||e),'er');}
+}
+async function tarikDataLamaSekolah(){
+  if(!D.isPusat)return tt('Hanya Admin Pusat.','er');
+  ld('Membaca server lama...');
+  try{
+    const r=await copyAllLegacyIdentities(function(m){try{$('loT').textContent=m;}catch(_e){}});
+    await loadAllSchools();
+    hd();renderDaftarSekolah($('aC'));
+    oMo(`<div class="text-center">
+      <div style="font-size:2.4rem;margin-bottom:8px;color:var(--ok)"><i class="fas fa-circle-check"></i></div>
+      <h3 style="margin-bottom:10px">Tarik Data Lama Selesai</h3>
+      <p style="font-size:.88rem;line-height:1.7;margin-bottom:12px">
+        Sekolah baru disalin: <b>${r.schools}</b><br>
+        Siswa disalin: <b>${r.students}</b><br>
+        Sekolah dilewati (sudah ada): <b>${r.skipped}</b><br>
+        Total sekarang di daftar: <b>${D.allSchools.length}</b>
+      </p>
+      ${r.errors.length?`<p style="font-size:.78rem;color:var(--er);margin-bottom:12px;text-align:left">⚠️ ${r.errors.map(escAk).join('<br>')}</p>`:'<p style="font-size:.8rem;color:var(--ok);margin-bottom:12px">✅ Tanpa kesalahan.</p>'}
+      <button class="bt bt1 bts" onclick="cMo()">Tutup</button>
+    </div>`);
+  }catch(e){hd();tt('Gagal menarik data lama: '+(e.message||e),'er');}
+}
 
 /* ===== AKUN ADMIN SEKOLAH (khusus Admin Pusat): lihat & reset username/password ===== */
 function escAk(t){return String(t==null?'':t).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
