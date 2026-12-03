@@ -3670,7 +3670,7 @@ async function loadSiswaInit(){
 
     if(D.ss.length===0){hd();$('sLKA').style.display='none';$('sLError').style.display='block';$('sLError').textContent='Belum ada data siswa.';return;}
 
-    const kelasUnik=[...new Set(D.ss.map(s=>s.kelas))].sort((a,b)=>a-b);
+    const kelasUnik=[...new Set(D.ss.map(s=>parseInt(s.kelas,10)).filter(n=>!isNaN(n)))].sort((a,b)=>a-b);
 
     $('sK').innerHTML='<option value="">-- Pilih Kelas --</option>'+kelasUnik.map(k=>`<option value="${k}">Kelas ${k}</option>`).join('');
 
@@ -3702,7 +3702,7 @@ function updRombelList(){
 
   }
 
-  const rombelUnik=[...new Set(D.ss.filter(s=>s.kelas===k).map(s=>s.rombel||'-'))].sort();
+  const rombelUnik=[...new Set(D.ss.filter(s=>String(s.kelas)===String(k)).map(s=>String(s.rombel||'-')))].sort();
 
   $('sR').innerHTML='<option value="">-- Pilih Rombel --</option>'+rombelUnik.map(r=>`<option value="${r}">Rombel ${r}</option>`).join('');
 
@@ -3744,7 +3744,7 @@ async function updNamaList(){
      agar tidak terkecoh.
      ============================================================= */
   const semuaSiswa=D.ss
-    .filter(s=>String(s.kelas)===String(k)&&(s.rombel||'-')===r)
+    .filter(s=>String(s.kelas)===String(k)&&String(s.rombel||'-')===String(r))
     .sort((a,b)=>String(a.nama||'').localeCompare(String(b.nama||'')));
 
   let hasilSnap=null;
@@ -3887,7 +3887,7 @@ async function logS(){
 
   if(!nis)return tt('Pilih nama!','er');if(!$('sT').value)return tt('Pilih jenis ujian (Susulan/Remedial) terlebih dahulu!','er');if(!exId)return tt('Pilih mapel!','er');if(!pass)return tt('Password wajib!','er');
 
-  const stu=D.ss.find(s=>s.nis===nis);if(!stu)return tt('Tidak valid!','er');if(stu.password!==pass)return tt('Password salah!','er');
+  const stu=D.ss.find(s=>String(s.nis)===String(nis));if(!stu)return tt('Tidak valid!','er');if(String(stu.password==null?'':stu.password).trim()!==String(pass).trim())return tt('Password salah!','er');
 
   try{
     const resultSnap=await rR(D.sch.npsn).where('nis','==',nis).get();
