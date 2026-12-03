@@ -61,7 +61,7 @@ function sasRtdbFirestore(baseFn){
   function strip(o){if(Array.isArray(o))return o.map(strip);if(isObj(o)){const r={};for(const k of Object.keys(o))if(!isDel(o[k])&&o[k]!==undefined)r[k]=strip(o[k]);return r;}return o;}
   const parse=s=>{try{return JSON.parse(s);}catch(_e){return null;}};
   let auto=0;const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8)+(auto++).toString(36);
-  const snapOf=(k,id,val,db)=>{const ex=val!=null;const d=ex?parse(val):undefined;return {id,exists:ex,ref:docRef(k,id),data:()=>clone(d)};};
+  const snapOf=(k,id,val,db)=>{const d=val==null?undefined:(typeof val==='string'?parse(val):val);const ex=d!=null;return {id,exists:ex,ref:docRef(k,id),data:()=>clone(d)};};
   function docRef(k,id){
     id=id==null?newId():String(id);
     const ref={id,path:k.split('~').join('/')+'/'+id,
