@@ -193,7 +193,7 @@ async function copyAllLegacyIdentities(setStatus){
     }catch(e){ rep.errors.push('baca sekolah '+(ldb===legacyDb?'stscadangan2026':'pts2026')+': '+e.message); }
   }
   const existing=new Set();
-  try{ (await backupDb.collection('schools').get()).docs.forEach(function(d){existing.add(d.id);}); }catch(e){ rep.errors.push('baca server SAS: '+e.message); }
+  try{ (await backupDb.collection('schools').get()).docs.forEach(function(d){if((d.data()||{}).nama)existing.add(d.id);}); }catch(e){ rep.errors.push('baca server SAS: '+e.message); }
   const ids=Array.from(found.keys());
   let i=0;
   for(const id of ids){
@@ -3156,13 +3156,12 @@ async function regSc(){
 
 
 async function loadAllSchools(){
-  /* Ambil semua dokumen sekolah, lalu saring di sini: buang PUSAT dan dokumen kosong.
-     Sekolah yang dibuat versi aplikasi lain (tanpa field isPusat) tetap ikut tampil. */
+  /* Ambil semua dokumen sekolah. PUSAT dibuang. Dokumen yang isinya rusak/tidak lengkap
+     (tanpa nama) TETAP ditampilkan dan ditandai agar Admin Pusat bisa memperbaikinya. */
   const snap=await db.collection('schools').get();
   D.allSchools=snap.docs
-    .map(d=>({...(d.data()||{}),id:d.id}))
-    .filter(x=>x.id!=='PUSAT'&&x.isPusat!==true&&(x.nama||x.adminUser))
-    .map(x=>({...x,npsn:String(x.npsn||x.id)}))
+    .map(d=>{const x=d.data()||{};const rusak=!x.nama;return {...x,id:d.id,npsn:String(x.npsn||d.id),nama:x.nama||'(data rusak / tidak lengkap)',rusak:rusak};})
+    .filter(x=>x.id!=='PUSAT'&&x.isPusat!==true)
     .sort((a,b)=>String(a.npsn).localeCompare(String(b.npsn)));
 }
 
@@ -10098,8 +10097,8 @@ function renderDaftarSekolah(c){
     D.allSchools.forEach(s=>{ 
       h+=`<tr> 
         <td style="padding:8px 10px;border-bottom:1px solid var(--bd);font-weight:700">${s.npsn}</td> 
-        <td style="padding:8px 10px;border-bottom:1px solid var(--bd);font-weight:600">${s.nama}</td> 
-        <td style="padding:8px 10px;border-bottom:1px solid var(--bd)">${s.kota}</td><td style="padding:8px 10px;border-bottom:1px solid var(--bd);font-weight:600">${escAk(s.adminUser||'-')}</td><td style="padding:8px 10px;border-bottom:1px solid var(--bd);white-space:nowrap"><span id="pw_${s.npsn}" data-show="0" style="font-family:monospace">••••••</span> <button class="bt bt3 btx" title="Tampilkan/sembunyikan" onclick="togglePwSekolah('${s.npsn}')"><i class="fas fa-eye"></i></button></td> 
+        <td style="padding:8px 10px;border-bottom:1px solid var(--bd);font-weight:600">${s.rusak?'⚠️ ':''}${escAk(s.nama)}</td> 
+        <td style="padding:8px 10px;border-bottom:1px solid var(--bd)">${escAk(s.kota||'-')}</td><td style="padding:8px 10px;border-bottom:1px solid var(--bd);font-weight:600">${escAk(s.adminUser||'-')}</td><td style="padding:8px 10px;border-bottom:1px solid var(--bd);white-space:nowrap"><span id="pw_${s.npsn}" data-show="0" style="font-family:monospace">••••••</span> <button class="bt bt3 btx" title="Tampilkan/sembunyikan" onclick="togglePwSekolah('${s.npsn}')"><i class="fas fa-eye"></i></button></td> 
         <td style="padding:8px 10px;text-align:center;border-bottom:1px solid var(--bd)"> 
           <div class="flex gap-2 justify-center"> 
             <button class="bt bt3 btx" onclick="resetAkunSekolah('${s.npsn}')"><i class="fas fa-key"></i> Reset</button> 
@@ -10158,9 +10157,15 @@ function resetAkunSekolah(npsn){
   if(!D.isPusat)return tt('Hanya Admin Pusat.','er');
   const sc=(D.allSchools||[]).find(x=>String(x.npsn)===String(npsn));
   if(!sc)return tt('Sekolah tidak ditemukan.','er');
+  const extra=sc.rusak?`
+    <p style="background:#FEF3C7;color:#92400E;border-radius:10px;padding:10px 12px;font-size:.78rem;line-height:1.5;margin-bottom:12px">⚠️ Data sekolah ini rusak/tidak lengkap. Isi ulang identitas di bawah. Data siswa, soal, dan hasil <b>tidak</b> terhapus.</p>
+    <div class="mb-3"><label class="block mb-1 font-bold" style="font-size:.82rem">Nama Sekolah</label><input id="rsN" class="ip" value="" placeholder="Nama sekolah"></div>
+    <div class="mb-3"><label class="block mb-1 font-bold" style="font-size:.82rem">Kota/Kabupaten</label><input id="rsK" class="ip" value="${escAk(sc.kota||'Kabupaten Majalengka')}" placeholder="Kota/Kabupaten"></div>
+    <div class="mb-3"><label class="block mb-1 font-bold" style="font-size:.82rem">Provinsi</label><input id="rsP" class="ip" value="${escAk(sc.prov||'Jawa Barat')}" placeholder="Provinsi"></div>`:'';
   oMo(`<div>
-    <h3 style="margin-bottom:6px;text-align:center"><i class="fas fa-key mr-2" style="color:var(--ac)"></i>Reset Akun Admin Sekolah</h3>
-    <p style="color:var(--mt);font-size:.82rem;text-align:center;margin-bottom:14px"><b>${escAk(sc.nama)}</b> (NPSN: ${escAk(sc.npsn)})</p>
+    <h3 style="margin-bottom:6px;text-align:center"><i class="fas fa-key mr-2" style="color:var(--ac)"></i>${sc.rusak?'Perbaiki Data Sekolah':'Reset Akun Admin Sekolah'}</h3>
+    <p style="color:var(--mt);font-size:.82rem;text-align:center;margin-bottom:14px">${sc.rusak?'':'<b>'+escAk(sc.nama)+'</b> '}(NPSN: ${escAk(sc.npsn)})</p>
+    ${extra}
     <div class="mb-3"><label class="block mb-1 font-bold" style="font-size:.82rem">Username</label><input id="rsU" class="ip" value="${escAk(sc.adminUser||'')}" placeholder="Username (min. 3 karakter)"></div>
     <div class="mb-4"><label class="block mb-1 font-bold" style="font-size:.82rem">Password</label><input id="rsW" class="ip" type="text" value="${escAk(sc.adminPass||'')}" placeholder="Password (min. 6 karakter)"></div>
     <div class="flex gap-3 justify-center">
@@ -10171,15 +10176,27 @@ function resetAkunSekolah(npsn){
 }
 async function simpanResetAkunSekolah(npsn){
   if(!D.isPusat)return tt('Hanya Admin Pusat.','er');
+  const sc=(D.allSchools||[]).find(x=>String(x.npsn)===String(npsn));
+  if(!sc)return tt('Sekolah tidak ditemukan.','er');
   const user=($('rsU').value||'').trim(),pass=($('rsW').value||'').trim();
   if(user.length<3)return tt('Username minimal 3 karakter!','er');
   if(pass.length<6)return tt('Password minimal 6 karakter!','er');
+  let nama,kota,prov;
+  if(sc.rusak){
+    nama=($('rsN').value||'').trim();kota=($('rsK').value||'').trim();prov=($('rsP').value||'').trim();
+    if(!nama)return tt('Nama sekolah wajib diisi!','er');
+  }
   ld('Menyimpan akun sekolah...');
   try{
-    await dualDocUpdate('schools',npsn,{adminUser:user,adminPass:pass});
-    const sc=(D.allSchools||[]).find(x=>String(x.npsn)===String(npsn));
-    if(sc){sc.adminUser=user;sc.adminPass=pass;}
-    hd();cMo();tt('Username & password sekolah berhasil diperbarui.','ok');
+    if(sc.rusak){
+      /* Tulis ulang dokumen sekolah secara utuh (timpa data rusak). Siswa/soal/hasil ada di koleksi terpisah dan tidak tersentuh. */
+      await dualDocSet('schools',npsn,{npsn:String(npsn),nama,kota,prov,adminUser:user,adminPass:pass,isPusat:false,createdAt:Date.now()},{merge:false});
+      Object.assign(sc,{nama,kota,prov,rusak:false});
+    }else{
+      await dualDocUpdate('schools',npsn,{adminUser:user,adminPass:pass});
+    }
+    sc.adminUser=user;sc.adminPass=pass;
+    hd();cMo();tt(sc.rusak===false&&nama?'Data sekolah berhasil diperbaiki.':'Username & password sekolah berhasil diperbarui.','ok');
     renderDaftarSekolah($('aC'));
   }catch(e){hd();tt('Gagal menyimpan: '+(e.message||e),'er');}
 }
