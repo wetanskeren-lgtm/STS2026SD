@@ -60,6 +60,7 @@ function sasRtdbFirestore(baseFn){
   function merge(t,s){for(const k of Object.keys(s)){const v=s[k];if(isDel(v))delete t[k];else if(isObj(v)&&!v.__sasDel){if(!isObj(t[k]))t[k]={};merge(t[k],v);}else t[k]=v;}return t;}
   function strip(o){if(Array.isArray(o))return o.map(strip);if(isObj(o)){const r={};for(const k of Object.keys(o))if(!isDel(o[k])&&o[k]!==undefined)r[k]=strip(o[k]);return r;}return o;}
   const parse=s=>{try{return JSON.parse(s);}catch(_e){return null;}};
+  const strictCur=v=>{if(v==null)return {};if(typeof v==='string'){let p;try{p=JSON.parse(v);}catch(_e){throw Object.assign(new Error('Dokumen tersimpan tidak terbaca; penulisan dibatalkan agar data tidak rusak.'),{code:'corrupt-doc'});}return (p&&typeof p==='object')?p:{};}return v||{};};
   let auto=0;const newId=()=>Date.now().toString(36)+Math.random().toString(36).slice(2,8)+(auto++).toString(36);
   const snapOf=(k,id,val,db)=>{const d=val==null?undefined:(typeof val==='string'?parse(val):val);const ex=d!=null;return {id,exists:ex,ref:docRef(k,id),data:()=>clone(d)};};
   function docRef(k,id){
@@ -67,8 +68,8 @@ function sasRtdbFirestore(baseFn){
     const ref={id,path:k.split('~').join('/')+'/'+id,
       collection:n=>collRef(k+'~'+id+'~'+n),
       async get(){return snapOf(k,id,await rq(url(k,id)));},
-      async set(data,opt){let o=strip(clone(data)||{});if(opt&&opt.merge){const cur=await rq(url(k,id));o=merge((typeof cur==='string'?parse(cur):cur)||{},clone(data)||{});o=strip(o);}await rq(url(k,id),'PUT',JSON.stringify(JSON.stringify(o)));},
-      async update(patch){const cur=await rq(url(k,id));if(cur==null)throw Object.assign(new Error('No document to update'),{code:'not-found'});const o=(typeof cur==='string'?parse(cur):cur)||{};for(const f of Object.keys(patch))setPath(o,f,clone(patch[f]));await rq(url(k,id),'PUT',JSON.stringify(JSON.stringify(strip(o))));},
+      async set(data,opt){let o=strip(clone(data)||{});if(opt&&opt.merge){const cur=await rq(url(k,id));o=merge(strictCur(cur),clone(data)||{});o=strip(o);}await rq(url(k,id),'PUT',JSON.stringify(JSON.stringify(o)));},
+      async update(patch){const cur=await rq(url(k,id));if(cur==null)throw Object.assign(new Error('No document to update'),{code:'not-found'});const o=strictCur(cur);for(const f of Object.keys(patch))setPath(o,f,clone(patch[f]));await rq(url(k,id),'PUT',JSON.stringify(JSON.stringify(strip(o))));},
       async delete(){await rq(url(k,id),'DELETE');},
       onSnapshot(cb,err){let last,stop=false;const tick=async()=>{if(stop)return;if(typeof navigator!=='undefined'&&navigator.onLine===false){setTimeout(tick,30000);return;}try{const v=await rq(url(k,id));const s=JSON.stringify(v);if(s!==last){last=s;cb(snapOf(k,id,v));}}catch(e){if(err)err(e);}if(!stop)setTimeout(tick,30000+Math.random()*10000);};tick();return()=>{stop=true;};}
     };return ref;}
@@ -142,6 +143,134 @@ const dbMirrorNoop=(function(){
   return node;
 })();
 
+
+/* ================= PENGAMAN DATA PERMANEN (siswa & identitas sekolah) =================
+   Setiap siswa dan identitas sekolah yang tersimpan juga disalin ke cabang terpisah
+   /permanen di server SAS 2026. Jika dokumen utama hilang/rusak/tidak lengkap, data
+   dipulihkan otomatis dari salinan itu saat login atau memuat data. Penghapusan oleh
+   admin (hapus siswa / hapus sekolah) ikut menghapus salinan, sehingga tidak "hidup lagi". */
+const SAS_BK=sasFirebaseConfig.databaseURL+'/permanen';
+const sasBkKey=s=>encodeURIComponent(String(s)).replace(/\./g,'%2E');
+async function sasBkReq(path,method,body){
+  const r=await fetch(SAS_BK+path+'.json',{method:method||'GET',cache:'no-store',body:body===undefined?undefined:JSON.stringify(body)});
+  if(!r.ok)throw new Error('Cadangan HTTP '+r.status);
+  return r.json();
+}
+function sasBkClean(o){return JSON.parse(JSON.stringify(o||{}));}
+async function sasBkSchoolSave(npsn,obj){
+  try{ if(!obj||!obj.nama)return; await sasBkReq('/sekolah/'+sasBkKey(npsn),'PUT',sasBkClean(obj)); }catch(_e){}
+}
+async function sasBkSchoolGet(npsn){
+  try{ const v=await sasBkReq('/sekolah/'+sasBkKey(npsn)); return (v&&v.nama)?v:null; }catch(_e){ return null; }
+}
+async function sasBkStudentSave(npsn,stu){
+  try{ if(!stu||!stu.nis)return; await sasBkReq('/siswa/'+sasBkKey(npsn)+'/'+sasBkKey(stu.nis),'PUT',sasBkClean(stu)); }catch(_e){}
+}
+async function sasBkStudentsSaveMany(npsn,list){
+  try{
+    const body={};(list||[]).forEach(function(s){ if(s&&s.nis)body[sasBkKey(s.nis)]=sasBkClean(Object.assign({},s,{id:undefined})); });
+    if(Object.keys(body).length)await sasBkReq('/siswa/'+sasBkKey(npsn),'PATCH',body);
+  }catch(_e){}
+}
+async function sasBkStudentDelete(npsn,nis){
+  try{ await sasBkReq('/siswa/'+sasBkKey(npsn)+'/'+sasBkKey(nis),'DELETE'); }catch(_e){}
+}
+async function sasBkSchoolDeleteAll(npsn){
+  try{ await sasBkReq('/siswa/'+sasBkKey(npsn),'DELETE'); await sasBkReq('/sekolah/'+sasBkKey(npsn),'DELETE'); }catch(_e){}
+}
+/* Pastikan dokumen sekolah utuh. Jika hilang / tanpa nama, pulihkan dari salinan permanen. */
+async function sasHealSchool(npsn){
+  npsn=String(npsn||'').trim(); if(!npsn||npsn==='PUSAT')return null;
+  try{await sasMigrateStrayStudents(npsn);}catch(_e){console.warn('[PEMULIHAN] migrasi siswa nyasar gagal:',_e);}
+  const ref=backupDb.collection('schools').doc(npsn);
+  const snap=await ref.get();
+  const cur=snap.exists?(snap.data()||{}):null;
+  if(cur&&cur.nama){ sasBkSchoolSave(npsn,cur); return cur; }
+  let bk=await sasBkSchoolGet(npsn);
+  if(!bk){
+    /* Tidak ada salinan permanen: coba ambil identitas dari server lama (hanya dibaca). */
+    try{
+      const found=await legacyGetSchool(npsn);
+      if(found&&found.data&&found.data.nama)bk=Object.assign({},sasIdentityOnly(found.data),{npsn:String(npsn)});
+    }catch(_e){}
+  }
+  if(!bk)return cur;
+  const merged=Object.assign({},bk,cur||{},{npsn:String(npsn),nama:bk.nama});
+  if(cur&&cur.adminUser)merged.adminUser=cur.adminUser;
+  if(cur&&cur.adminPass)merged.adminPass=cur.adminPass;
+  await ref.set(merged,{merge:false});
+  return merged;
+}
+/* Gabungkan daftar siswa server dengan salinan permanen: yang hilang dipulihkan, yang belum tercadang dicadangkan. */
+async function sasHealStudents(npsn,list){
+  npsn=String(npsn||''); list=Array.isArray(list)?list:[];
+  let bk=null;
+  try{ bk=await sasBkReq('/siswa/'+sasBkKey(npsn)); }catch(_e){ return list; }
+  const have=new Set(list.map(function(s){return String(s.nis||s.id);}));
+  const missing=[];
+  Object.keys(bk||{}).forEach(function(k){
+    const s=bk[k]; if(!s||!s.nis)return;
+    if(!have.has(String(s.nis)))missing.push(s);
+  });
+  if(missing.length){
+    try{
+      for(let i=0;i<missing.length;i+=400){
+        const b=backupDb.batch();
+        missing.slice(i,i+400).forEach(function(s){ const d=Object.assign({},s); delete d.id; b.set(wR(npsn).doc(String(s.nis)),d); });
+        await b.commit();
+      }
+    }catch(_e){}
+    missing.forEach(function(s){ list.push(Object.assign({id:String(s.nis)},s)); });
+  }
+  const bkKeys=new Set(Object.keys(bk||{}).map(function(k){return k;}));
+  const notBacked=list.filter(function(s){return !bkKeys.has(sasBkKey(s.nis||s.id));});
+  if(notBacked.length)sasBkStudentsSaveMany(npsn,notBacked);
+  return list;
+}
+/* Rujukan koleksi yang BENAR dari path bergaris miring ('schools/NPSN/students').
+   Sebelumnya path itu dipakai mentah sehingga siswa baru tertulis di lokasi database yang
+   berbeda dari lokasi baca (siswa 'hilang') dan menimpa dokumen sekolah (data 'rusak'). */
+function sasColl(colPath){
+  const p=String(colPath).split('/').filter(Boolean);
+  let ref=db.collection(p[0]);
+  for(let i=1;i<p.length;i+=2){ ref=ref.doc(p[i]); if(p[i+1])ref=ref.collection(p[i+1]); }
+  return ref;
+}
+/* Pindahkan siswa yang dulu salah tersimpan di dalam dokumen sekolah ke koleksi siswa yang benar. */
+async function sasMigrateStrayStudents(npsn){
+  npsn=String(npsn||'').trim(); if(!npsn||npsn==='PUSAT')return 0;
+  const u=sasFirebaseConfig.databaseURL+'/fs/schools/'+encodeURIComponent(npsn)+'.json';
+  const r0=await fetch(u,{cache:'no-store'}); if(!r0.ok)return 0;
+  const raw=await r0.json(); if(raw==null)return 0;
+  let docObj=null,stray=null,wasObj=false;
+  if(typeof raw==='string'){ try{docObj=JSON.parse(raw);}catch(_e){return 0;} if(docObj&&docObj.students&&typeof docObj.students==='object')stray=docObj.students; }
+  else if(typeof raw==='object'){ wasObj=true; docObj=raw; if(raw.students&&typeof raw.students==='object')stray=raw.students; }
+  if(!stray)return 0;
+  const have=new Set((await wR(npsn).get()).docs.map(function(d){return d.id;}));
+  const moved=[];
+  Object.keys(stray).forEach(function(k){
+    let v=stray[k]; if(typeof v==='string'){ try{v=JSON.parse(v);}catch(_e){v=null;} }
+    if(!v||typeof v!=='object')return;
+    const nis=String(v.nis||decodeURIComponent(k)); if(!nis)return;
+    v=Object.assign({},v,{nis:nis}); delete v.id;
+    if(!have.has(nis)){ moved.push(v); have.add(nis); }
+  });
+  for(let i=0;i<moved.length;i+=400){
+    const b=backupDb.batch();
+    moved.slice(i,i+400).forEach(function(v){ b.set(wR(npsn).doc(String(v.nis)),v); });
+    await b.commit();
+  }
+  /* Bersihkan dokumen sekolah dari data siswa nyasar (identitas yang tersisa tetap dipertahankan). */
+  const clean=Object.assign({},docObj||{}); delete clean.students;
+  if(!clean.npsn)clean.npsn=npsn;
+  const w=await fetch(u,{method:'PUT',body:JSON.stringify(JSON.stringify(clean))}); if(!w.ok)throw new Error('Pembersihan dokumen sekolah gagal HTTP '+w.status);
+  sasBkStudentsSaveMany(npsn,moved);
+  return moved.length;
+}
+function sasLocalStudentsSave(npsn,list){try{localStorage.setItem('sas_siswa_'+npsn,JSON.stringify({t:Date.now(),list:list}));}catch(_e){}}
+function sasLocalStudentsGet(npsn){try{const v=JSON.parse(localStorage.getItem('sas_siswa_'+npsn)||'null');return v&&Array.isArray(v.list)?v.list:null;}catch(_e){return null;}}
+async function sasRetry(fn,n){let last;for(let i=0;i<(n||3);i++){try{return await fn();}catch(e){last=e;await new Promise(function(r){setTimeout(r,700*(i+1));});}}throw last;}
+
 /* ---------- Ambil identitas sekolah + siswa dari server lama (baca saja) ---------- */
 async function legacyGetSchool(npsn){
   for(const ldb of LEGACY_DBS){
@@ -158,9 +287,11 @@ function sasIdentityOnly(o){const r={};Object.keys(o||{}).forEach(function(k){if
 const SAS_SHOW_LEGACY_SOAL=false; /* true = tampilkan opsi unduh soal lama di panel */
 async function legacyCopySchool(npsn,found){
   npsn=String(npsn);
-  /* Siswa dulu, dokumen sekolah terakhir -> dokumen sekolah menandakan salinan sudah lengkap. */
+  /* NON-DESTRUKTIF: siswa yang sudah ada di server SAS (termasuk yang baru didaftarkan/diedit) TIDAK ditimpa. */
   const ss=await found.db.collection('schools').doc(npsn).collection('students').get();
-  const docs=ss.docs||[];
+  const exSnap=await backupDb.collection('schools').doc(npsn).collection('students').get();
+  const have=new Set(exSnap.docs.map(function(d){return d.id;}));
+  const docs=(ss.docs||[]).filter(function(d){return !have.has(d.id);});
   for(let i=0;i<docs.length;i+=400){
     const batch=backupDb.batch();
     docs.slice(i,i+400).forEach(function(d){
@@ -168,7 +299,13 @@ async function legacyCopySchool(npsn,found){
     });
     await batch.commit();
   }
-  await backupDb.collection('schools').doc(npsn).set(Object.assign({},sasIdentityOnly(found.data),{copiedFromLegacyAt:Date.now()}),{merge:false});
+  /* Dokumen sekolah: data yang sudah ada menang atas data lama; tidak pernah dikosongkan. */
+  const curS=await backupDb.collection('schools').doc(npsn).get();
+  const cur=curS.exists?(curS.data()||{}):{};
+  const merged=Object.assign({},sasIdentityOnly(found.data),cur,{copiedFromLegacyAt:cur.copiedFromLegacyAt||Date.now()});
+  if(!merged.nama&&found.data&&found.data.nama)merged.nama=found.data.nama;
+  await backupDb.collection('schools').doc(npsn).set(merged,{merge:false});
+  sasBkSchoolSave(npsn,merged);
   return docs.length;
 }
 /* Dipanggil saat login/daftar: jika NPSN belum ada di server SAS tetapi ada di server lama,
@@ -2875,10 +3012,36 @@ function setActiveServer(mode){
 function otherActiveDb(){return backupDb;}
 function activeServerCode(){return 'cadangan';}
 async function dualDocSet(colPath,docId,data,options){
-  return db.collection(colPath).doc(docId).set(data,options);
+  docId=String(docId);
+  const mStu=/^schools\/([^\/]+)\/students$/.exec(colPath);
+  const isSchool=(colPath==='schools'&&docId!=='PUSAT');
+  /* Sekolah: jangan pernah membuat/menimpa dokumen sekolah menjadi tidak lengkap (tanpa nama). */
+  if(isSchool&&options&&options.merge){
+    await sasHealSchool(docId);
+    const cur=await db.collection('schools').doc(docId).get();
+    const cd=cur.exists?cur.data():null;
+    if(!(cd&&cd.nama)&&!(data&&data.nama))throw new Error('Data sekolah tidak lengkap/tidak ditemukan, penyimpanan dibatalkan agar data tidak rusak. Muat ulang lalu coba lagi.');
+  }
+  await sasRetry(function(){return sasColl(colPath).doc(docId).set(data,options);},3);
+  if(isSchool){
+    const chk=await db.collection('schools').doc(docId).get();
+    const cd=chk.exists?chk.data():null;
+    if(!cd||(!cd.nama&&data&&data.nama))throw new Error('Data sekolah gagal tersimpan di server. Coba lagi.');
+    sasBkSchoolSave(docId,cd);
+  }else if(mStu){
+    /* Siswa: baca balik untuk memastikan benar-benar tersimpan, lalu cadangkan permanen. */
+    const chk=await sasColl(colPath).doc(docId).get();
+    if(!chk.exists)throw new Error('Data siswa gagal tersimpan di server. Coba lagi.');
+    sasBkStudentSave(mStu[1],Object.assign({id:docId},chk.data()));
+  }
 }
 async function dualDocUpdate(colPath,docId,data){return dualDocSet(colPath,docId,data,{merge:true});}
-async function dualDocDelete(colPath,docId){return db.collection(colPath).doc(docId).delete();}
+async function dualDocDelete(colPath,docId){
+  const mStu=/^schools\/([^\/]+)\/students$/.exec(colPath);
+  await sasColl(colPath).doc(docId).delete();
+  if(mStu)await sasBkStudentDelete(mStu[1],docId);
+  else if(colPath==='schools')await sasBkSchoolDeleteAll(docId);
+}
 
 function renderServerPicker(){
   const el=$('serverPicker');if(!el)return;
@@ -2999,10 +3162,16 @@ async function getAssignedPusatExamsForStudent(npsn,kelas,rombel){
 
     /* Ujian Utama normal: tetap wajib memakai assignment sekolah. */
     const a=amap.get(String(ex.id));
-    if(a){
-      const assigned=applySchoolExamAssignment(ex,a);
-      if(assigned)out.push(assigned);
+    let assigned=a?applySchoolExamAssignment(ex,a):null;
+    /* SIMULASI (Kelas 3-6): sekolah tidak wajib memilih soal per kelas/rombel.
+       Jika belum ada pilihan soal, siswa memakai paket Simulasi Pusat secara utuh. */
+    if(!assigned&&isSimulasiExam(ex)&&Array.isArray(ex.questions)&&ex.questions.filter(questionIsUsable).length){
+      assigned=JSON.parse(JSON.stringify(ex));
+      assigned.questions=ex.questions.filter(questionIsUsable).map(q=>JSON.parse(JSON.stringify(q)));
+      assigned.schoolAssignmentId='';
+      assigned.schoolAssignmentScope='';
     }
+    if(assigned)out.push(assigned);
   });
 
   return out;
@@ -3162,7 +3331,16 @@ async function regSc(){
 async function loadAllSchools(){
   /* Ambil semua dokumen sekolah. PUSAT dibuang. Dokumen yang isinya rusak/tidak lengkap
      (tanpa nama) TETAP ditampilkan dan ditandai agar Admin Pusat bisa memperbaikinya. */
-  const snap=await db.collection('schools').get();
+  let snap=await db.collection('schools').get();
+  /* Pulihkan otomatis dokumen sekolah yang tidak lengkap dari salinan permanen. */
+  let healed=false;
+  for(const d of snap.docs){
+    const x=d.data()||{};
+    if(d.id!=='PUSAT'&&x.isPusat!==true&&!x.nama){
+      try{const r=await sasHealSchool(d.id);if(r&&r.nama)healed=true;}catch(_e){}
+    }
+  }
+  if(healed)snap=await db.collection('schools').get();
   D.allSchools=snap.docs
     .map(d=>{const x=d.data()||{};const rusak=!x.nama;return {...x,id:d.id,npsn:String(x.npsn||d.id),nama:x.nama||'(data rusak / tidak lengkap)',rusak:rusak};})
     .filter(x=>x.id!=='PUSAT'&&x.isPusat!==true)
@@ -3338,11 +3516,15 @@ async function loadD(npsn){
 
   // SISWA SEKOLAH
   try{
-    const c=await withTimeout(wR(npsn).get(),20000,'Memuat data siswa terlalu lama.');
+    const c=await sasRetry(function(){return withTimeout(wR(npsn).get(),20000,'Memuat data siswa terlalu lama.');},3);
     D.ss=c.docs.map(d=>({id:d.id,...d.data()}));
+    try{D.ss=await withTimeout(sasHealStudents(npsn,D.ss),20000,'Pemulihan data siswa terlalu lama.');}catch(_e){}
+    sasLocalStudentsSave(npsn,D.ss);
   }catch(e){
     console.error('[ADMIN SEKOLAH] Gagal memuat siswa:',e);
-    D.ss=[];
+    /* Jangan tampilkan daftar kosong: pakai salinan terakhir di perangkat agar siswa tidak tampak hilang. */
+    D.ss=sasLocalStudentsGet(npsn)||[];
+    try{tt('Koneksi lambat: daftar siswa memakai salinan terakhir. Tekan refresh.','er');}catch(_e2){}
   }
 
   console.log('[ADMIN SEKOLAH] Data selesai dimuat:',{
@@ -3598,6 +3780,7 @@ async function logA(){
   ld('Memverifikasi admin...');
   try{
     try{await withTimeout(ensureSchoolFromLegacy(npsn),40000,'Menyalin identitas sekolah terlalu lama.');}catch(_e){}
+    try{await withTimeout(sasHealSchool(npsn),20000,'Pemulihan data sekolah terlalu lama.');}catch(_e){}
     const doc=await withTimeout(sR(npsn).get(),20000,'Koneksi verifikasi terlalu lama. Periksa internet lalu coba lagi.');
     if(!doc.exists){hd();return tt('NPSN tidak ditemukan!','er')}
     const sch=doc.data();
@@ -3660,13 +3843,15 @@ async function loadSiswaInit(){
   ld('Memuat...');try{
 
     try{await withTimeout(ensureSchoolFromLegacy(npsn),40000,'Menyalin identitas sekolah terlalu lama.');}catch(_e){}
+    try{await withTimeout(sasHealSchool(npsn),20000,'Pemulihan data sekolah terlalu lama.');}catch(_e){}
     const sd=await sR(npsn).get();if(!sd.exists){hd();$('sLKA').style.display='none';$('sLError').style.display='block';$('sLError').textContent='Sekolah tidak ditemukan.';return;}
 
     D.sch=sd.data();
     // LOGIN SISWA dibuat ringan: baca sekolah, data siswa, dan soal langsung
     // dari Server SAS 2026. Koleksi hasil ujian tidak dibaca di tahap ini.
-    const siswaSnap=await wR(npsn).get();
+    const siswaSnap=await sasRetry(function(){return wR(npsn).get();},3);
     D.ss=siswaSnap.docs.map(d=>({id:d.id,...d.data()}));
+    try{D.ss=await withTimeout(sasHealStudents(npsn,D.ss),20000,'Pemulihan data siswa terlalu lama.');}catch(_e){}
     D.ex=[];D.remedialExams=[];
     D.rs=[];
     D.studentOnlineReady=true;
@@ -6861,7 +7046,7 @@ function showQuickSchedulePicker(){
   if(!D.isPusat)return tt('Hanya Admin Pusat yang dapat mengubah jadwal.','er');
   const exs=D.ex||[];if(!exs.length)return tt('Belum ada paket ujian.','er');
   const opts=exs.slice().sort((a,b)=>(a.startAt||0)-(b.startAt||0))
-    .map(ex=>`<option value="${ex.id}">${ex.mapel} — Kelas ${ex.kelas}</option>`).join('');
+    .map(ex=>`<option value="${ex.id}">${ex.mapel} — ${examKelasLabel(ex)}</option>`).join('');
   oMo(`<div>
     <div class="flex items-center justify-between mb-4">
       <h3 style="font-size:1.15rem"><i class="fas fa-calendar-pen mr-2" style="color:var(--pr)"></i>Atur Jadwal Ulangan</h3>
@@ -10063,7 +10248,7 @@ async function doImportSiswaJSON(){
   const skipped=data.length-valid.length; 
   const prog=$('impProgress'); 
   ld(`Mengimport 0/${valid.length} siswa...`); 
-  let count=0; 
+  let count=0; const backupList=[]; 
   const CHUNK=450; // batas teknis Firestore (max 500 operasi/batch) — LOOP terus sampai semua terimport 
   for(let i=0;i<valid.length;i+=CHUNK){ 
     const slice=valid.slice(i,i+CHUNK); 
@@ -10074,7 +10259,11 @@ async function doImportSiswaJSON(){
       const kelas=s.kelas?parseInt(s.kelas):targetKelas; 
       const rombel=s.rombel||targetRombel; 
       const nis=String(s.nis); 
-      const studentData={nis,kelas,rombel,nama:s.nama,ortu,password:pwd,createdAt:Date.now()};
+      const prevS=D.ss.find(x=>String(x.nis)===nis)||{};
+      const fotoPrev=s.foto||s.fotoSiswa||s.photo||prevS.foto||'';
+      const studentData={nis,kelas,rombel,nama:s.nama,ortu,password:pwd,createdAt:prevS.createdAt||Date.now()};
+      if(fotoPrev)studentData.foto=fotoPrev;
+      backupList.push(studentData);
       batch.set(wR(D.sch.npsn).doc(nis),studentData);
       batchOther.set(otherActiveDb().collection('schools').doc(D.sch.npsn).collection('students').doc(nis),studentData); 
       const idx=D.ss.findIndex(x=>x.nis===nis); 
@@ -10088,6 +10277,7 @@ async function doImportSiswaJSON(){
     ld(`Mengimport ${count}/${valid.length} siswa...`); 
     if(prog)prog.textContent=`${count}/${valid.length} tersimpan...`; 
   } 
+  await sasBkStudentsSaveMany(D.sch.npsn,backupList);
   D._siswaFilterKelas=String(targetKelas);D._siswaFilterRombel=targetRombel; 
   hd();cMo();renderSiswa($('aC')); 
   tt(count+' siswa diimport ke Kelas '+targetKelas+' Rombel '+targetRombel+(skipped>0?` (${skipped} baris dilewati karena nis/nama kosong)`:'')+'!'); 
