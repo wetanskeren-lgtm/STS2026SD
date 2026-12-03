@@ -67,8 +67,8 @@ function sasRtdbFirestore(baseFn){
     const ref={id,path:k.split('~').join('/')+'/'+id,
       collection:n=>collRef(k+'~'+id+'~'+n),
       async get(){return snapOf(k,id,await rq(url(k,id)));},
-      async set(data,opt){let o=strip(clone(data)||{});if(opt&&opt.merge){const cur=await rq(url(k,id));o=merge(parse(cur)||{},clone(data)||{});o=strip(o);}await rq(url(k,id),'PUT',JSON.stringify(JSON.stringify(o)));},
-      async update(patch){const cur=await rq(url(k,id));if(cur==null)throw Object.assign(new Error('No document to update'),{code:'not-found'});const o=parse(cur)||{};for(const f of Object.keys(patch))setPath(o,f,clone(patch[f]));await rq(url(k,id),'PUT',JSON.stringify(JSON.stringify(strip(o))));},
+      async set(data,opt){let o=strip(clone(data)||{});if(opt&&opt.merge){const cur=await rq(url(k,id));o=merge((typeof cur==='string'?parse(cur):cur)||{},clone(data)||{});o=strip(o);}await rq(url(k,id),'PUT',JSON.stringify(JSON.stringify(o)));},
+      async update(patch){const cur=await rq(url(k,id));if(cur==null)throw Object.assign(new Error('No document to update'),{code:'not-found'});const o=(typeof cur==='string'?parse(cur):cur)||{};for(const f of Object.keys(patch))setPath(o,f,clone(patch[f]));await rq(url(k,id),'PUT',JSON.stringify(JSON.stringify(strip(o))));},
       async delete(){await rq(url(k,id),'DELETE');},
       onSnapshot(cb,err){let last,stop=false;const tick=async()=>{if(stop)return;if(typeof navigator!=='undefined'&&navigator.onLine===false){setTimeout(tick,30000);return;}try{const v=await rq(url(k,id));const s=JSON.stringify(v);if(s!==last){last=s;cb(snapOf(k,id,v));}}catch(e){if(err)err(e);}if(!stop)setTimeout(tick,30000+Math.random()*10000);};tick();return()=>{stop=true;};}
     };return ref;}
@@ -10091,14 +10091,15 @@ async function doImportSiswaJSON(){
 function renderDaftarSekolah(c){ 
   let h=`<div class="asu"><h2 style="font-size:1.5rem;margin-bottom:16px"><i class="fas fa-school mr-2" style="color:var(--ac)"></i>Daftar Sekolah</h2>`; 
   if(D.allSchools.length===0){h+=`<div class="cd" style="text-align:center;padding:40px"><p style="color:var(--mt)">Belum ada sekolah.</p></div>`;} 
-  else{h+=`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:.85rem"><thead><tr style="background:var(--bg)"><th style="padding:10px;text-align:left;border-bottom:2px solid var(--bd)">NPSN</th><th style="padding:10px;text-align:left;border-bottom:2px solid var(--bd)">Nama</th><th style="padding:10px;text-align:left;border-bottom:2px solid var(--bd)">Kota</th><th style="padding:10px;text-align:center;border-bottom:2px solid var(--bd)">Aksi</th></tr></thead><tbody>`; 
+  else{h+=`<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:.85rem"><thead><tr style="background:var(--bg)"><th style="padding:10px;text-align:left;border-bottom:2px solid var(--bd)">NPSN</th><th style="padding:10px;text-align:left;border-bottom:2px solid var(--bd)">Nama</th><th style="padding:10px;text-align:left;border-bottom:2px solid var(--bd)">Kota</th><th style="padding:10px;text-align:left;border-bottom:2px solid var(--bd)">Username</th><th style="padding:10px;text-align:left;border-bottom:2px solid var(--bd)">Password</th><th style="padding:10px;text-align:center;border-bottom:2px solid var(--bd)">Aksi</th></tr></thead><tbody>`; 
     D.allSchools.forEach(s=>{ 
       h+=`<tr> 
         <td style="padding:8px 10px;border-bottom:1px solid var(--bd);font-weight:700">${s.npsn}</td> 
         <td style="padding:8px 10px;border-bottom:1px solid var(--bd);font-weight:600">${s.nama}</td> 
-        <td style="padding:8px 10px;border-bottom:1px solid var(--bd)">${s.kota}</td> 
+        <td style="padding:8px 10px;border-bottom:1px solid var(--bd)">${s.kota}</td><td style="padding:8px 10px;border-bottom:1px solid var(--bd);font-weight:600">${escAk(s.adminUser||'-')}</td><td style="padding:8px 10px;border-bottom:1px solid var(--bd);white-space:nowrap"><span id="pw_${s.npsn}" data-show="0" style="font-family:monospace">••••••</span> <button class="bt bt3 btx" title="Tampilkan/sembunyikan" onclick="togglePwSekolah('${s.npsn}')"><i class="fas fa-eye"></i></button></td> 
         <td style="padding:8px 10px;text-align:center;border-bottom:1px solid var(--bd)"> 
           <div class="flex gap-2 justify-center"> 
+            <button class="bt bt3 btx" onclick="resetAkunSekolah('${s.npsn}')"><i class="fas fa-key"></i> Reset</button> 
             <button class="bt bt2 btx" onclick="lihatSoalSekolah('${s.npsn}','${s.nama.replace(/'/g, "\\'")}')"><i class="fas fa-eye"></i> Lihat</button> 
             <button class="bt bt4 btx" onclick="konfirmasiHapusSekolah('${s.npsn}','${s.nama.replace(/'/g, "\\'")}')"><i class="fas fa-trash"></i> Hapus</button> 
           </div> 
@@ -10108,6 +10109,46 @@ function renderDaftarSekolah(c){
     h+=`</tbody></table></div>`;}h+=`</div>`;c.innerHTML=h; 
 } 
  
+
+/* ===== AKUN ADMIN SEKOLAH (khusus Admin Pusat): lihat & reset username/password ===== */
+function escAk(t){return String(t==null?'':t).replace(/[&<>"']/g,function(c){return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c];});}
+function togglePwSekolah(npsn){
+  const sc=(D.allSchools||[]).find(x=>String(x.npsn)===String(npsn));
+  const el=document.getElementById('pw_'+npsn);
+  if(!sc||!el)return;
+  if(el.getAttribute('data-show')==='1'){el.textContent='••••••';el.setAttribute('data-show','0');}
+  else{el.textContent=sc.adminPass||'-';el.setAttribute('data-show','1');}
+}
+function resetAkunSekolah(npsn){
+  if(!D.isPusat)return tt('Hanya Admin Pusat.','er');
+  const sc=(D.allSchools||[]).find(x=>String(x.npsn)===String(npsn));
+  if(!sc)return tt('Sekolah tidak ditemukan.','er');
+  oMo(`<div>
+    <h3 style="margin-bottom:6px;text-align:center"><i class="fas fa-key mr-2" style="color:var(--ac)"></i>Reset Akun Admin Sekolah</h3>
+    <p style="color:var(--mt);font-size:.82rem;text-align:center;margin-bottom:14px"><b>${escAk(sc.nama)}</b> (NPSN: ${escAk(sc.npsn)})</p>
+    <div class="mb-3"><label class="block mb-1 font-bold" style="font-size:.82rem">Username</label><input id="rsU" class="ip" value="${escAk(sc.adminUser||'')}" placeholder="Username (min. 3 karakter)"></div>
+    <div class="mb-4"><label class="block mb-1 font-bold" style="font-size:.82rem">Password</label><input id="rsW" class="ip" type="text" value="${escAk(sc.adminPass||'')}" placeholder="Password (min. 6 karakter)"></div>
+    <div class="flex gap-3 justify-center">
+      <button class="bt bt3 bts" onclick="cMo()">Batal</button>
+      <button class="bt bt1 bts" onclick="simpanResetAkunSekolah('${escAk(sc.npsn)}')"><i class="fas fa-save"></i> Simpan</button>
+    </div>
+  </div>`);
+}
+async function simpanResetAkunSekolah(npsn){
+  if(!D.isPusat)return tt('Hanya Admin Pusat.','er');
+  const user=($('rsU').value||'').trim(),pass=($('rsW').value||'').trim();
+  if(user.length<3)return tt('Username minimal 3 karakter!','er');
+  if(pass.length<6)return tt('Password minimal 6 karakter!','er');
+  ld('Menyimpan akun sekolah...');
+  try{
+    await dualDocUpdate('schools',npsn,{adminUser:user,adminPass:pass});
+    const sc=(D.allSchools||[]).find(x=>String(x.npsn)===String(npsn));
+    if(sc){sc.adminUser=user;sc.adminPass=pass;}
+    hd();cMo();tt('Username & password sekolah berhasil diperbarui.','ok');
+    renderDaftarSekolah($('aC'));
+  }catch(e){hd();tt('Gagal menyimpan: '+(e.message||e),'er');}
+}
+
 /* ===== KONFIRMASI & HAPUS SEKOLAH ===== */ 
 function konfirmasiHapusSekolah(npsn, nama){ 
   oMo(`<div class="text-center"> 
