@@ -324,6 +324,9 @@ async function legacyGetSchool(npsn){
 /* Hanya IDENTITAS yang dibawa dari server lama. Field terkait soal/jawaban/nilai/koreksi/status ujian dibuang. */
 const SAS_DROP_RE=/ujian|exam|soal|jawab|answer|nilai|score|skor|hasil|result|remedial|susulan|koreksi|kunci|key|draft|submit|status|done|selesai|mapel|essay|uraian|pg|jadwal|schedule/i;
 function sasIdentityOnly(o){const r={};Object.keys(o||{}).forEach(function(k){if(!SAS_DROP_RE.test(k))r[k]=o[k];});return r;}
+/* KUNCI KEAMANAN: soal lama tidak boleh masuk ke server baru. Impor soal (dari file JSON) dan unduh soal server lama DIKUNCI. */
+const SAS_SOAL_IMPOR_DIKUNCI=true;
+const SAS_PESAN_KUNCI='Impor soal dikunci agar soal lama tidak masuk ke server baru. Siswa hanya menerima soal terbaru.';
 const SAS_SHOW_LEGACY_SOAL=false; /* true = tampilkan opsi unduh soal lama di panel */
 async function legacyCopySchool(npsn,found){
   npsn=String(npsn);
@@ -394,6 +397,7 @@ function sasDownloadJSON(obj,filename){
   setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},1500);
 }
 async function sasExportSoal(source){
+  if(source==='lama')throw new Error('Unduh soal server lama dikunci. Gunakan mode STS Semester 1 (hanya lihat).');
   const map=new Map();
   if(source==='lama'){
     /* urutan: pts2026 dulu, stscadangan2026 menimpa (lebih baru) */
@@ -444,6 +448,7 @@ async function sasMigrateImages(value,cache,stat){
   return value;
 }
 async function sasImportSoal(file,mode,migrateImg,setStatus){
+  if(SAS_SOAL_IMPOR_DIKUNCI)throw new Error(SAS_PESAN_KUNCI);
   const txt=await file.text();
   let obj;try{obj=JSON.parse(txt);}catch(_e){throw new Error('File bukan JSON yang valid.');}
   const list=Array.isArray(obj)?obj:(Array.isArray(obj&&obj.exams)?obj.exams:null);
@@ -495,13 +500,13 @@ function showMigrationPanel(){
     '<input id="sasFile" type="file" accept=".json,application/json" style="width:100%;margin-top:6px">'+
     '<select id="sasMode" style="width:100%;margin-top:6px;padding:8px;border:1px solid #ccc;border-radius:8px"><option value="lewati">Lewati paket yang ID-nya sudah ada</option><option value="timpa">Timpa paket yang ID-nya sudah ada</option></select>'+
     '<label style="display:flex;gap:6px;align-items:center;margin-top:6px"><input id="sasImg" type="checkbox" checked> Pindahkan gambar soal lama ke server SAS</label>'+
-    '<button id="sasBtnImp" type="button" style="'+bs+'background:#22C55E">Impor Soal</button></div>'+
+    '<button id="sasBtnImp" type="button" style="'+bs+'background:#9CA3AF;cursor:not-allowed">&#128274; Impor Soal (Dikunci)</button><p style="font-size:.72rem;color:#b45309;margin-top:6px">Dikunci agar soal lama tidak masuk ke server baru.</p></div>'+
     '<div id="sasStatus" style="margin-top:12px;color:#333;line-height:1.5"></div>';
   document.body.appendChild(panel);
 
   const $s=function(id){return panel.querySelector('#'+id);};
   const status=function(m){$s('sasStatus').innerHTML=m;};
-  const busy=function(on){panel.querySelectorAll('button').forEach(function(b){if(b.id!=='sasClose')b.disabled=on;});};
+  const busy=function(on){panel.querySelectorAll('button').forEach(function(b){if(b.id==='sasClose')return;b.disabled=(b.id==='sasBtnImp'&&SAS_SOAL_IMPOR_DIKUNCI)?true:on;});};
   btn.onclick=function(){panel.style.display=panel.style.display==='none'?'block':'none';};
   $s('sasClose').onclick=function(){panel.style.display='none';};
 
@@ -522,6 +527,7 @@ function showMigrationPanel(){
     busy(false);
   };
   $s('sasBtnImp').onclick=async function(){
+    if(SAS_SOAL_IMPOR_DIKUNCI){status('&#128274; '+SAS_PESAN_KUNCI);return;}
     const f=$s('sasFile').files[0];
     if(!f){status('Pilih file .json hasil download dulu.');return;}
     busy(true);status('Membaca file...');
