@@ -2828,6 +2828,8 @@ const MP=[
 ];
 
 const OL_FULL=['A','B','C','D','E','F'];
+/* Simulasi sudah selesai: paket Simulasi tidak lagi ditampilkan ke siswa. Ubah ke false jika ingin membukanya lagi. */
+const SIMULASI_SELESAI=true;
 
 const DASH_PHOTOS=[
 
@@ -3221,6 +3223,7 @@ async function getAssignedPusatExamsForStudent(npsn,kelas,rombel){
   examSnap.docs.forEach(d=>{
     const ex=normalizeExamRecord({id:d.id,...d.data()});
     if(!ex)return;
+    if(SIMULASI_SELESAI&&isSimulasiExam(ex))return; /* Simulasi sudah selesai -> abaikan, hanya ujian terjadwal yang tampil */
     /* Paket Simulasi tersimpan dengan kelas 'SIMULASI' (untuk Kelas 3-6), jadi tidak boleh
        dibandingkan langsung dengan kelas siswa. Paket lain tetap harus sama kelasnya. */
     if(isSimulasiExam(ex)){ if(![3,4,5,6].includes(parseInt(kelas,10)))return; }
@@ -4244,7 +4247,7 @@ function getStudentTodayExams(stu){
   if(!stu)return [];
 
   const today=todayLocalDateString();
-  const base=(D.ex||[]).filter(ex=>isStudentEligibleForExam(stu,ex));
+  const base=(D.ex||[]).filter(ex=>isStudentEligibleForExam(stu,ex)&&!(SIMULASI_SELESAI&&isSimulasiExam(ex)));
   const done=(D.rs||[]).filter(r=>
     !r.isRemedial &&
     String(r.nis||'')===String(stu.nis||'')
@@ -4649,6 +4652,7 @@ async function startEx(id){
       ex=makeStudentSusulanExam(ex);
     }
   }
+  if(ex&&SIMULASI_SELESAI&&isSimulasiExam(ex)){hd();return tt('Ujian Simulasi sudah selesai.','er');}
   if(!ex||!ex.questions||!ex.questions.length){hd();return tt('Ujian belum dipilihkan soal oleh Admin Sekolah untuk kelas/rombel Anda.','er');}
   /*
      Ujian Susulan berasal langsung dari paket Pusat. Karena itu Susulan
