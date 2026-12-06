@@ -4215,11 +4215,12 @@ async function logS(){
   ld('Menyiapkan ujian offline...');
   /* Batasi waktu tunggu: unduhan gambar offline berjalan terus di latar belakang,
      ujian tidak lagi menunggu gambar yang lambat/mati (maks. 5 detik). */
-  Promise.race([prepareStudentOfflineCache(stu).catch(()=>{}),new Promise(r=>setTimeout(r,5000))]).finally(()=>{startEx(exId).catch(e=>{hd();console.error('[UJIAN]',e);tt('Gagal menyiapkan ujian: '+(e.message||e),'er');});});
+  Promise.race([prepareStudentOfflineCache(stu).catch(()=>{}),new Promise(r=>setTimeout(r,15000))]).finally(()=>{startEx(exId).catch(e=>{hd();console.error('[UJIAN]',e);tt('Gagal menyiapkan ujian: '+(e.message||e),'er');});});
 
 }
 
-function outS(){clearUnsub();D.studentOnlineReady=false;D.studentOfflineMode=false;D.st=null;D.sch=null;D.ex=[];D.remedialExams=[];['sN','sK','sR','sI','sT','sM','sW'].forEach(i=>$(i).value='');$('sLKA').style.display='none';go('pH')}
+window.addEventListener('online',function(){try{if(D&&D._pendingSubmit&&D.cEx&&D.st){D._pendingSubmit=false;try{cMo();}catch(_e){}tt('Koneksi kembali, mengirim jawaban...','in');finEx();}}catch(_e){}});
+function outS(){D._pendingSubmit=false;clearUnsub();D.studentOnlineReady=false;D.studentOfflineMode=false;D.st=null;D.sch=null;D.ex=[];D.remedialExams=[];['sN','sK','sR','sI','sT','sM','sW'].forEach(i=>$(i).value='');$('sLKA').style.display='none';go('pH')}
 
 
 
@@ -4777,7 +4778,7 @@ async function startEx(id){
 
   /* Setelah ujian dibuka, pantau hanya paket ini. Jika Admin Pusat
      mengganti kunci/soal, perangkat siswa menerima versi terbaru otomatis. */
-  if(!D.cEx.isRemedial)attachStudentExamLiveListener(D.cEx.id);
+  /* Mode offline: setelah login online, ujian dikerjakan tanpa koneksi. Pemantauan online dimatikan; jawaban baru dikirim saat Selesai. */
 }
 
 function studentExamLocalKey(nis,ex){
@@ -5581,6 +5582,7 @@ async function finEx(){
 
   }catch(e){
     hd();
+    D._pendingSubmit=true;
     tt('Gagal mengirim. Periksa koneksi internet!','er');
     oMo(`<div class="text-center"><div style="font-size:2.6rem;margin-bottom:10px;color:var(--er)"><i class="fas fa-wifi"></i></div><h3 style="margin-bottom:10px">Gagal Mengirim</h3><p style="color:var(--mt);font-size:.85rem;margin-bottom:16px">Jawaban gagal terkirim ke server. Periksa koneksi internet Anda. Jangan khawatir, jawaban Anda tersimpan aman di perangkat ini.</p><div class="flex gap-3 justify-center"><button class="bt bt3 bts" onclick="cMo()">Kembali ke Ujian</button><button class="bt bt1 bts" onclick="cMo();finEx()">Coba Kirim Lagi</button></div></div>`);
   }
