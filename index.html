@@ -4492,11 +4492,22 @@ function antiCheatCleanup(){
   acStoreClear();
 }
 
-const ANTI_CHEAT_MAX=3; // jumlah pelanggaran: ke-1 s.d. ke-3 diberi peringatan, ke-3 langsung keluar otomatis
+const ANTI_CHEAT_MAX=3; // jumlah pelanggaran: ke-1 & ke-2 diberi peringatan, ke-3 ujian ditutup SEMENTARA (jawaban tersimpan, siswa melanjutkan saat masuk lagi — tidak dikirim, tidak mengulang)
 function acStoreKey(){try{return 'acv_'+studentExamLocalKey(D.st?.nis,D.cEx)}catch(_e){return ''}}
 function acStoreGet(){try{const k=acStoreKey();return k?(Number(localStorage.getItem(k))||0):0}catch(_e){return 0}}
 function acStoreSet(n){try{const k=acStoreKey();if(k)localStorage.setItem(k,String(n))}catch(_e){}}
 function acStoreClear(){try{const k=acStoreKey();if(k)localStorage.removeItem(k)}catch(_e){}}
+
+/* Keluar dari ujian TANPA mengirim jawaban (dipakai saat pelanggaran ke-3).
+   Data ujian di localStorage sengaja TIDAK dihapus agar bisa dilanjutkan. */
+function acLeaveExamPaused(){
+  if(!D.st||!D.cEx)return;   // sudah keluar (tombol & timer otomatis tidak dobel)
+  try{antiCheatCleanup();}catch(_e){}
+  clearInterval(D.tI);
+  cMo();
+  outS();
+  tt('Ujian disimpan. Masuk lagi untuk melanjutkan.','in');
+}
 
 function antiCheatViolation(reason){
   const ac=D.antiCheat;
@@ -4511,22 +4522,26 @@ function antiCheatViolation(reason){
 
   const n=ac.violations,max=ANTI_CHEAT_MAX;
   if(n>=max){
-    ac.submitting=true;
-    try{if(document.fullscreenElement)document.exitFullscreen().catch(()=>{});}catch(_e){}
+    /* Pelanggaran ke-3: ujian ditutup SEMENTARA. Jawaban TIDAK dikirim dan TIDAK diulang.
+       Jawaban, posisi soal, dan sisa waktu sudah tersimpan di perangkat. Saat siswa masuk
+       lagi, startEx() memulihkannya sehingga siswa melanjutkan dari posisi terakhir. */
+    ac.submitting=true;            // hentikan penghitungan pelanggaran baru
+    clearInterval(D.tI);           // bekukan sisa waktu
+    autoSaveLocal();               // simpan jawaban + sisa waktu + nomor soal terakhir
+    acStoreClear();                // saat dilanjutkan, hitungan peringatan mulai dari 0 lagi
     oMo(`<div class="text-center">
-      <div style="font-size:2.8rem;margin-bottom:10px">🔒</div>
-      <h3 style="margin-bottom:8px">Ujian Ditutup Otomatis</h3>
+      <div style="font-size:2.8rem;margin-bottom:10px">⏸️</div>
+      <h3 style="margin-bottom:8px">Ujian Ditutup Sementara</h3>
       <p style="color:var(--mt);font-size:.86rem;line-height:1.55;margin-bottom:12px">
         Anda sudah melanggar aturan ujian sebanyak <b>${max} kali</b>
-        (membuka Google, aplikasi, atau halaman lain).
-        Jawaban yang sudah dikerjakan langsung dikirim dan Anda keluar dari ujian.
+        (membuka Google, aplikasi, atau halaman lain).<br>
+        <b>Jawaban Anda tersimpan.</b> Lapor ke guru/pengawas, lalu masuk lagi
+        untuk <b>melanjutkan dari soal terakhir</b> (tidak mengulang dari awal).
       </p>
       <p style="font-size:.78rem;color:var(--er);font-weight:800">Pelanggaran ${n} dari ${max} · Terakhir: ${String(reason||'aktivitas di luar halaman ujian')}</p>
+      <button type="button" class="bt bt1" style="margin-top:14px" onclick="acLeaveExamPaused()">Kembali ke Beranda</button>
     </div>`);
-    setTimeout(()=>{
-      cMo();
-      if(D.cEx && D.st) finEx();
-    },2200);
+    setTimeout(acLeaveExamPaused,6000);
     return;
   }
 
@@ -4538,7 +4553,7 @@ function antiCheatViolation(reason){
       Terdeteksi: <b>${String(reason||'aktivitas di luar halaman ujian')}</b>.<br>
       Selama ujian, <b>dilarang membuka Google</b>, tab, aplikasi, atau jendela lain.
     </p>
-    <p style="font-size:.8rem;color:var(--er);font-weight:900">Jika melanggar ${sisa} kali lagi, ujian ditutup otomatis dan jawaban langsung dikirim.</p>
+    <p style="font-size:.8rem;color:var(--er);font-weight:900">Jika melanggar ${sisa} kali lagi, ujian ditutup sementara. Jawaban tetap tersimpan dan bisa dilanjutkan.</p>
     <button type="button" class="bt bt1" style="margin-top:14px" onclick="cMo()">Saya mengerti, kembali ke ujian</button>
   </div>`);
 }
