@@ -29,6 +29,74 @@
 
 <script>
 
+/* ================= KONEKSI SINYAL LEMAH =================
+   - Semua permintaan ke database Firebase otomatis DIULANG (sampai 6x) bila putus / lambat.
+   - Batas waktu per percobaan dibuat longgar (60 dtk) supaya sinyal lemah tetap sempat selesai.
+   - Permintaan GET yang sama dalam 60 dtk tidak diunduh ulang (hemat kuota).
+   - Data yang pernah berhasil dimuat disimpan di HP; bila sinyal putus total, data simpanan dipakai
+     (kecuali data hasil ujian, supaya cek "sudah mengerjakan" tetap akurat). */
+(function(){
+  if(window.__sasNetPatched)return; window.__sasNetPatched=true;
+  var origFetch=window.fetch.bind(window);
+  var RTDB_RE=/firebasedatabase\.app|firebaseio\.com/;
+  var memo={}, inflight={};
+  var MAX_TRY=6, TIMEOUT=60000, MEMO_MS=60000, MAX_CACHE=4000000;
+  function sleep(ms){return new Promise(function(r){setTimeout(r,ms);});}
+  function keyOf(u){return 'sas_rc_'+u;}
+  function cacheGet(u){try{return localStorage.getItem(keyOf(u));}catch(_e){return null;}}
+  function cachePut(u,t){try{if(t.length<MAX_CACHE)localStorage.setItem(keyOf(u),t);}catch(_e){
+    try{Object.keys(localStorage).filter(function(k){return k.indexOf('sas_rc_')===0;}).forEach(function(k){localStorage.removeItem(k);});}catch(_e2){} }}
+  function mkResp(text,stale){var r=new Response(text,{status:200,headers:{'Content-Type':'application/json'}});try{Object.defineProperty(r,'__stale',{value:!!stale});}catch(_e){}return r;}
+  function attempt(url,opts){
+    var ctrl=(typeof AbortController!=='undefined')?new AbortController():null;
+    var o=Object.assign({},opts||{}); if(ctrl&&!o.signal)o.signal=ctrl.signal;
+    var timer=ctrl?setTimeout(function(){try{ctrl.abort();}catch(_e){}},TIMEOUT):null;
+    return origFetch(url,o).then(function(r){if(timer)clearTimeout(timer);return r;},function(e){if(timer)clearTimeout(timer);throw e;});
+  }
+  async function robust(url,opts){
+    var method=String((opts&&opts.method)||'GET').toUpperCase();
+    var last;
+    for(var i=0;i<MAX_TRY;i++){
+      try{
+        var r=await attempt(url,opts);
+        if(r.status>=500||r.status===429){last=new Error('HTTP '+r.status);}
+        else return r;
+      }catch(e){last=e;}
+      if(typeof navigator!=='undefined'&&navigator.onLine===false){await new Promise(function(res){var t=setTimeout(res,4000);window.addEventListener('online',function(){clearTimeout(t);res();},{once:true});});}
+      else await sleep(Math.min(800*(i+1),5000));
+    }
+    throw last||new Error('Failed to fetch');
+  }
+  window.fetch=function(input,init){
+    var url=(typeof input==='string')?input:(input&&input.url)||'';
+    if(!RTDB_RE.test(url)||(init&&init.signal))return origFetch(input,init);
+    var method=String((init&&init.method)||'GET').toUpperCase();
+    if(method!=='GET'){return robust(url,init);}
+    var now=Date.now(), m=memo[url];
+    if(m&&now-m.t<MEMO_MS)return Promise.resolve(mkResp(m.text,false));
+    if(inflight[url])return inflight[url].then(function(t){return mkResp(t,false);});
+    var pr=(async function(){
+      try{
+        var r=await robust(url,init);
+        if(!r.ok){throw Object.assign(new Error('HTTP '+r.status),{__http:r});}
+        var text=await r.text();
+        memo[url]={t:Date.now(),text:text};
+        cachePut(url,text);
+        return text;
+      }catch(e){
+        if(e&&e.__http)throw e;
+        var c=(url.indexOf('~results')<0&&url.indexOf('/results')<0)?cacheGet(url):null;
+        if(c!=null){console.warn('[SINYAL] pakai data simpanan untuk',url.slice(0,120));window.__sasUsedStale=Date.now();return c;}
+        throw e;
+      }
+    })();
+    inflight[url]=pr;
+    pr.then(function(){delete inflight[url];},function(){delete inflight[url];});
+    return pr.then(function(t){return mkResp(t,false);},function(e){if(e&&e.__http)return e.__http;throw e;});
+  };
+  window.addEventListener('online',function(){try{if(typeof tt==='function')tt('Koneksi kembali.','ok');}catch(_e){}});
+})();
+
 /* ================= SERVER BARU: SAS 2026 (SATU-SATUNYA SERVER AKTIF) =================
    Semua data baru (soal, siswa baru, sekolah baru, jawaban, koreksi, remedial, gambar)
    ditulis dan dibaca dari project Firebase: sas2026-71a44.
@@ -3932,16 +4000,31 @@ async function loadSiswaInit(){
 
   ld('Memuat...');try{
 
-    try{await withTimeout(ensureSchoolFromLegacy(npsn),40000,'Menyalin identitas sekolah terlalu lama.');}catch(_e){}
-    try{await withTimeout(sasHealSchool(npsn),20000,'Pemulihan data sekolah terlalu lama.');}catch(_e){}
-    const sd=await sR(npsn).get();if(!sd.exists){hd();$('sLKA').style.display='none';$('sLError').style.display='block';$('sLError').textContent='Sekolah tidak ditemukan.';return;}
+    let sd=await sasRetry(function(){return sR(npsn).get();},3);
+    if(!sd.exists){
+      /* Hanya bila sekolah belum ada di server baru: coba salin dari server lama (lebih berat). */
+      try{await withTimeout(ensureSchoolFromLegacy(npsn),40000,'Menyalin identitas sekolah terlalu lama.');}catch(_e){}
+      try{await withTimeout(sasHealSchool(npsn),20000,'Pemulihan data sekolah terlalu lama.');}catch(_e){}
+      sd=await sR(npsn).get();
+    }else{
+      /* Pemulihan dijalankan di latar belakang agar login tidak menunggu. */
+      setTimeout(function(){try{sasHealSchool(npsn).catch(function(){});}catch(_e){}},3000);
+    }
+    if(!sd.exists){hd();$('sLKA').style.display='none';$('sLError').style.display='block';$('sLError').textContent='Sekolah tidak ditemukan.';return;}
 
     D.sch=sd.data();
     // LOGIN SISWA dibuat ringan: baca sekolah, data siswa, dan soal langsung
     // dari Server SAS 2026. Koleksi hasil ujian tidak dibaca di tahap ini.
-    const siswaSnap=await sasRetry(function(){return wR(npsn).get();},3);
-    D.ss=siswaSnap.docs.map(d=>({id:d.id,...d.data()}));
-    try{D.ss=await withTimeout(sasHealStudents(npsn,D.ss),20000,'Pemulihan data siswa terlalu lama.');}catch(_e){}
+    try{
+      const siswaSnap=await sasRetry(function(){return wR(npsn).get();},3);
+      D.ss=siswaSnap.docs.map(d=>({id:d.id,...d.data()}));
+      try{D.ss=await withTimeout(sasHealStudents(npsn,D.ss),8000,'Pemulihan data siswa terlalu lama.');}catch(_e){}
+      sasLocalStudentsSave(npsn,D.ss);
+    }catch(e){
+      const lokal=sasLocalStudentsGet(npsn);
+      if(lokal&&lokal.length){D.ss=lokal;tt('Sinyal lemah: memakai daftar siswa tersimpan di HP.','in');}
+      else throw e;
+    }
     D.ex=[];D.remedialExams=[];
     D.rs=[];
     D.studentOnlineReady=true;
@@ -4000,7 +4083,8 @@ async function refreshStudentAssignedExams(kelas,rombel){
     const rems=await loadSchoolRemedials(D.sch.npsn);
     D.remedialExams=rems;
     D.ex=pusatExams.concat(rems.filter(ex=>String(ex.kelas)===String(kelas)&&String(ex.rombel||'-')===String(rombel||'-')));
-  }catch(e){console.warn('[ASSIGNMENT] Gagal memuat pilihan soal/remedial:',e);D.ex=[];D.remedialExams=[];}
+    D._examLoadFailed=false;
+  }catch(e){console.warn('[ASSIGNMENT] Gagal memuat pilihan soal/remedial:',e);D.ex=[];D.remedialExams=[];D._examLoadFailed=true;}
 }
 /* ===== DIAGNOSA: kenapa tidak ada siswa yang punya ujian hari ini (hanya BACA server baru) ===== */
 async function sasDiagnoseNoExam(kelas,rombel){
@@ -4042,7 +4126,18 @@ async function updNamaList(){
     return;
   }
 
-  await refreshStudentAssignedExams(k,r);
+  ld('Memuat daftar ujian... (sinyal lemah butuh waktu)');
+  try{await refreshStudentAssignedExams(k,r);}finally{hd();}
+  if(D._examLoadFailed){
+    $('sI').innerHTML='<option value="">-- Gagal memuat (sinyal lemah). Tekan Coba Lagi --</option>';$('sI').disabled=true;
+    $('sM').innerHTML='<option value="">-- Pilih Nama Dulu --</option>';$('sM').disabled=true;
+    let bx=document.getElementById('sasDiag');
+    if(!bx){bx=document.createElement('div');bx.id='sasDiag';const sel=document.getElementById('sI');if(sel&&sel.parentNode)sel.parentNode.appendChild(bx);}
+    bx.style.cssText='margin-top:8px;padding:10px 12px;border-radius:10px;background:#FFF7ED;border:1px solid #FDBA74;color:#9A3412;font-size:.78rem;line-height:1.5;text-align:left';
+    bx.innerHTML='Sinyal lemah, daftar ujian belum berhasil dimuat. Jangan tutup halaman.<br><button class="bt bt2 bts" style="margin-top:8px;padding:8px 14px" onclick="updNamaList()"><i class="fas fa-rotate"></i> Coba Lagi</button>';
+    return;
+  }
+  const _dg=document.getElementById('sasDiag');if(_dg)_dg.remove();
 
   /* =============================================================
      FILTER NAMA SISWA SEBELUM DITAMPILKAN
@@ -4720,7 +4815,7 @@ async function startEx(id){
 
   ld('Memverifikasi data ujian...');
   try{
-    const snap=await withTimeout(rR(D.sch.npsn).where('nis','==',D.st.nis).where('examId','==',id).get(),15000,'Koneksi lambat, coba lagi.');
+    const snap=await withTimeout(rR(D.sch.npsn).where('nis','==',D.st.nis).where('examId','==',id).get(),70000,'Koneksi lambat, coba lagi.');
     // Ujian utama dan susulan sama-sama hanya boleh menghasilkan satu
     // hasil murni. Susulan hanya lolos jika hasil ujian utama belum ada.
     // REMEDIAL boleh dikerjakan ulang karena hasilnya selalu meng-update
