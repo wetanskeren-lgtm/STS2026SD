@@ -9520,7 +9520,7 @@ function renderHasil(c){
   h+=`<div class="flex items-center justify-between flex-wrap gap-2 mb-4"> 
     <p style="font-size:.88rem;color:var(--mt)"><i class="fas ${mf.ic} mr-1" style="color:${mf.c}"></i><b style="color:var(--fg)">${fm} &mdash; Kelas ${fk} Rombel ${fr}</b> &middot; ${list.length} siswa &middot; Rata-rata: ${avg}</p> 
      
-  <div class="flex gap-2 flex-wrap"><button class="bt bt3 bts" onclick="cetakFilterRekap()"><i class="fas fa-print"></i> Cetak Rekap Awal Ujian</button><button class="bt bt1 bts" onclick="cetakRekapNilaiAkhirRemedial()"><i class="fas fa-file-invoice"></i> Cetak Nilai Setelah Remedial</button><button class="bt bt2 bts" onclick="bukaCetakSemuaMapelSiswa()"><i class="fas fa-users"></i> Cetak Per Siswa — Semua Mapel</button>${!D.isPusat?`<button class="bt bt4 bts" onclick="contohHapus2NilaiRemedial()" title="Uji penghapusan nilai remedial pada maksimal 2 siswa"><i class="fas fa-eraser"></i> Contoh Hapus 2 Nilai Remedial</button>`:''}</div></div>`; 
+  <div class="flex gap-2 flex-wrap">${!D.isPusat?`<button class="bt bt2 bts" onclick="hitungUlangSemuaHasil()" title="Hitung ulang semua siswa pada filter ini dengan kunci terbaru"><i class="fas fa-rotate"></i> Hitung Ulang Semua</button>`:''}<button class="bt bt3 bts" onclick="cetakFilterRekap()"><i class="fas fa-print"></i> Cetak Rekap Awal Ujian</button><button class="bt bt1 bts" onclick="cetakRekapNilaiAkhirRemedial()"><i class="fas fa-file-invoice"></i> Cetak Nilai Setelah Remedial</button><button class="bt bt2 bts" onclick="bukaCetakSemuaMapelSiswa()"><i class="fas fa-users"></i> Cetak Per Siswa — Semua Mapel</button>${!D.isPusat?`<button class="bt bt4 bts" onclick="contohHapus2NilaiRemedial()" title="Uji penghapusan nilai remedial pada maksimal 2 siswa"><i class="fas fa-eraser"></i> Contoh Hapus 2 Nilai Remedial</button>`:''}</div></div>`; 
  
   const grouped={}; 
   list.forEach(r=>{const k=D.isPusat?(r.schoolNpsn||'-'):'-';if(!grouped[k])grouped[k]={schoolName:r.schoolName||D.sch.nama,schoolNpsn:r.schoolNpsn||D.sch.npsn,items:[]};grouped[k].items.push(r);}); 
@@ -9964,7 +9964,7 @@ async function hitungUlangHasilSiswa(rid,npsn){
     const snap=await soalR().doc(r.examId).get();
     if(!snap.exists){hd();return tt('Paket soal tidak ditemukan di Server SAS 2026.','er');}
     const ex=normalizeExamRecord({id:snap.id,...snap.data()});
-    const effectiveOverride=await loadEffectiveKeyOverride(npsp,r.examId,r.kelas,r.rombel||'-',r.nis||'');
+    const effectiveOverride=await loadEffectiveKeyOverride(npsn,r.examId,r.kelas,r.rombel||'-',r.nis||'');
     const effectiveEx=applySchoolKeyOverride(ex,effectiveOverride);
     const qs=Array.isArray(effectiveEx.questions)?effectiveEx.questions:[];
     if(!qs.length){hd();return tt('Paket soal tidak memiliki pertanyaan.','er');}
@@ -10004,6 +10004,42 @@ async function hitungUlangHasilSiswa(rid,npsn){
 }
 
  
+/* ===== HITUNG ULANG SEMUA SISWA (sesuai filter Kelas + Rombel + Mapel yang sedang dibuka) =====
+   Memakai logika yang sama dengan menu Koreksi (sinkronKunciTerbaruKeHasil): kunci terbaru
+   (Admin Pusat -> sekolah/kelas/rombel -> per siswa) diterapkan ke jawaban tersimpan, lalu nilai PG
+   dan nilai akhir dihitung ulang. Nilai uraian yang sudah dikoreksi guru tidak diubah.
+   Siswa yang sudah punya data remedial dilewati agar nilai akhir setelah remedial tidak tertimpa. */
+async function hitungUlangSemuaHasil(){
+  if(D.isPusat)return tt('Fitur Hitung Ulang hanya tersedia untuk Admin Sekolah.','er');
+  if(D._hitungSemuaBerjalan)return;
+  const f=D.hasilFilter||{};
+  if(!f.kelas||!f.rombel||!f.mapel)return tt('Pilih Kelas, Rombel dan Mapel dulu.','er');
+  const targets=(D.rs||[]).filter(r=>!r.isRemedial&&String(r.kelas)===String(f.kelas)&&(r.rombel||'-')===f.rombel&&canonicalMapel(r.mapel)===canonicalMapel(f.mapel));
+  const sudahRemedial=r=>(r.nilaiRemedial!==undefined&&r.nilaiRemedial!==null&&r.nilaiRemedial!=='')||(Array.isArray(r.remedialPg)&&r.remedialPg.length>0)||(Array.isArray(r.remedialEssays)&&r.remedialEssays.length>0);
+  const proses=targets.filter(r=>r.examId&&Array.isArray(r.pg)&&r.pg.length&&!sudahRemedial(r));
+  const lewatRemedial=targets.filter(r=>sudahRemedial(r)).length;
+  const lewatLain=targets.length-proses.length-lewatRemedial;
+  if(!proses.length)return tt('Tidak ada hasil yang bisa dihitung ulang pada filter ini.','er');
+  if(!confirm(`Hitung ulang nilai ${proses.length} siswa (${f.mapel} · Kelas ${f.kelas} Rombel ${f.rombel}) dengan kunci terbaru?`+(lewatRemedial?`\n\n${lewatRemedial} siswa yang sudah remedial akan dilewati.`:'')))return;
+  D._hitungSemuaBerjalan=true;
+  let berubah=0,gagal=0,i=0;
+  try{
+    for(const r of proses){
+      i++;
+      ld(`Menghitung ulang ${i}/${proses.length}...`);
+      try{
+        const n=await sinkronKunciTerbaruKeHasil(r,D.sch.npsn);
+        if(n>0)berubah++;
+      }catch(e){gagal++;console.warn('[HITUNG ULANG SEMUA]',r&&r.nama,e);}
+    }
+  }finally{
+    D._hitungSemuaBerjalan=false;
+    hd();
+    renderHasil($('aC'));
+  }
+  tt(`Selesai: ${berubah} siswa nilainya diperbarui, ${proses.length-berubah-gagal} sudah sesuai kunci terbaru`+(lewatRemedial?`, ${lewatRemedial} dilewati (remedial)`:'')+(lewatLain?`, ${lewatLain} tanpa data PG`:'')+(gagal?`, ${gagal} gagal`:'')+'.',gagal?'er':'ok');
+}
+
 async function sinkronKunciTerbaruKeHasil(r,npsn){
   if(!r || !r.examId) return 0;
   try{
