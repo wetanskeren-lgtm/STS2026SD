@@ -8843,6 +8843,7 @@ async function cetakHasilSiswa(rid,npsn){
    D.ss=snap.docs.map(d=>d.data());
   }else r=D.rs.find(x=>x.id===rid);
   if(!r)return tt('Hasil tidak ditemukan!','er');
+  if(!npsn&&!D.isPusat&&r.examId&&!r.isRemedial&&!(r.nilaiRemedial!==undefined&&r.nilaiRemedial!==null&&r.nilaiRemedial!=='')&&!(Array.isArray(r.remedialPg)&&r.remedialPg.length>0)){try{await sinkronKunciTerbaruKeHasil(r,D.sch.npsn);}catch(_e){}}
 
   const sch=D.sch||{},pg=r.pg||[],es=r.essays||[];
   const pgc=pg.length||Math.max(0,(r.total||0)-es.length);
@@ -9483,6 +9484,7 @@ async function renderKoreksiRemedial(c){
 }
 
 function renderHasil(c){ 
+  if(!D.isPusat){setTimeout(function(){autoSinkronKunciHasil();},0);}
   if(!D.hasilFilter)D.hasilFilter={kelas:'',rombel:'',mapel:''}; 
   const fk=D.hasilFilter.kelas||'',fr=D.hasilFilter.rombel||'',fm=D.hasilFilter.mapel||''; 
   const listAll=D.isPusat?D.allResults:D.rs; 
@@ -10009,6 +10011,33 @@ async function hitungUlangHasilSiswa(rid,npsn){
    (Admin Pusat -> sekolah/kelas/rombel -> per siswa) diterapkan ke jawaban tersimpan, lalu nilai PG
    dan nilai akhir dihitung ulang. Nilai uraian yang sudah dikoreksi guru tidak diubah.
    Siswa yang sudah punya data remedial dilewati agar nilai akhir setelah remedial tidak tertimpa. */
+/* ===== AUTO-SAMAKAN KUNCI HASIL DENGAN ADMIN PUSAT =====
+   Setiap Admin Sekolah membuka menu Hasil, semua hasil siswa (yang belum remedial)
+   otomatis ditimpa dengan kunci Admin Pusat terbaru lalu nilai PG & nilai akhir dihitung ulang.
+   Nilai uraian yang sudah dikoreksi guru tidak diubah. */
+async function autoSinkronKunciHasil(){
+  if(D.isPusat||!D.sch||!Array.isArray(D.rs)||D._autoSinkronBerjalan)return;
+  D._autoSinkronIds=D._autoSinkronIds||new Set();
+  const sudahRemedial=r=>(r.nilaiRemedial!==undefined&&r.nilaiRemedial!==null&&r.nilaiRemedial!=='')||(Array.isArray(r.remedialPg)&&r.remedialPg.length>0)||(Array.isArray(r.remedialEssays)&&r.remedialEssays.length>0);
+  const todo=D.rs.filter(r=>r&&r.id&&!r.isRemedial&&r.examId&&Array.isArray(r.pg)&&r.pg.length&&!sudahRemedial(r)&&!D._autoSinkronIds.has(r.id));
+  if(!todo.length)return;
+  D._autoSinkronBerjalan=true;
+  const cache=new Map();
+  let berubah=0;
+  try{
+    for(const r of todo){
+      D._autoSinkronIds.add(r.id);
+      try{const n=await sinkronKunciTerbaruKeHasil(r,D.sch.npsn,cache);if(n>0)berubah++;}
+      catch(e){console.warn('[AUTO SINKRON KUNCI]',r.nama,e);}
+    }
+  }finally{D._autoSinkronBerjalan=false;}
+  if(berubah>0){
+    const c=document.getElementById('aC');
+    if(c&&D.aIn&&!D.isPusat){try{renderHasil(c);}catch(_e){}}
+    tt(berubah+' hasil siswa otomatis disamakan dengan kunci Admin Pusat.','ok');
+  }
+}
+
 async function hitungUlangSemuaHasil(){
   if(D.isPusat)return tt('Fitur Hitung Ulang hanya tersedia untuk Admin Sekolah.','er');
   if(D._hitungSemuaBerjalan)return;
@@ -10040,14 +10069,18 @@ async function hitungUlangSemuaHasil(){
   tt(`Selesai: ${berubah} siswa nilainya diperbarui, ${proses.length-berubah-gagal} sudah sesuai kunci terbaru`+(lewatRemedial?`, ${lewatRemedial} dilewati (remedial)`:'')+(lewatLain?`, ${lewatLain} tanpa data PG`:'')+(gagal?`, ${gagal} gagal`:'')+'.',gagal?'er':'ok');
 }
 
-async function sinkronKunciTerbaruKeHasil(r,npsn){
+async function sinkronKunciTerbaruKeHasil(r,npsn,examCache){
   if(!r || !r.examId) return 0;
   try{
     // Selalu ambil paket TERBARU dari Firestore Pusat.
     // Kunci PG dan URAIAN sama-sama disinkronkan ke hasil siswa lama.
-    const snap=await soalR().doc(r.examId).get();
-    if(!snap.exists) return 0;
-    const ex=normalizeExamRecord({id:snap.id,...snap.data()});
+    let ex=examCache?examCache.get(r.examId):null;
+    if(!ex){
+      const snap=await soalR().doc(r.examId).get();
+      if(!snap.exists) return 0;
+      ex=normalizeExamRecord({id:snap.id,...snap.data()});
+      if(examCache)examCache.set(r.examId,ex);
+    }
     /* KUNCI = ADMIN PUSAT SAJA (override kunci sekolah/siswa tidak dipakai untuk koreksi & hitung ulang) */
     const effectiveEx=JSON.parse(JSON.stringify(ex));
     const qs=Array.isArray(effectiveEx.questions)?effectiveEx.questions:[];
