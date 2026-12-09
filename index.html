@@ -8843,7 +8843,7 @@ async function cetakHasilSiswa(rid,npsn){
    D.ss=snap.docs.map(d=>d.data());
   }else r=D.rs.find(x=>x.id===rid);
   if(!r)return tt('Hasil tidak ditemukan!','er');
-  if(!npsn&&!D.isPusat&&r.examId&&!r.isRemedial&&!(r.nilaiRemedial!==undefined&&r.nilaiRemedial!==null&&r.nilaiRemedial!=='')&&!(Array.isArray(r.remedialPg)&&r.remedialPg.length>0)){try{await sinkronKunciTerbaruKeHasil(r,D.sch.npsn);}catch(_e){}}
+  if(!npsn&&!D.isPusat&&!r.isRemedial&&!(r.nilaiRemedial!==undefined&&r.nilaiRemedial!==null&&r.nilaiRemedial!=='')&&!(Array.isArray(r.remedialPg)&&r.remedialPg.length>0)){try{await sinkronKunciTerbaruKeHasil(r,D.sch.npsn);}catch(_e){}}
 
   const sch=D.sch||{},pg=r.pg||[],es=r.essays||[];
   const pgc=pg.length||Math.max(0,(r.total||0)-es.length);
@@ -10019,7 +10019,7 @@ async function autoSinkronKunciHasil(){
   if(D.isPusat||!D.sch||!Array.isArray(D.rs)||D._autoSinkronBerjalan)return;
   D._autoSinkronIds=D._autoSinkronIds||new Set();
   const sudahRemedial=r=>(r.nilaiRemedial!==undefined&&r.nilaiRemedial!==null&&r.nilaiRemedial!=='')||(Array.isArray(r.remedialPg)&&r.remedialPg.length>0)||(Array.isArray(r.remedialEssays)&&r.remedialEssays.length>0);
-  const todo=D.rs.filter(r=>r&&r.id&&!r.isRemedial&&r.examId&&Array.isArray(r.pg)&&r.pg.length&&!sudahRemedial(r)&&!D._autoSinkronIds.has(r.id));
+  const todo=D.rs.filter(r=>r&&r.id&&!r.isRemedial&&Array.isArray(r.pg)&&r.pg.length&&!sudahRemedial(r)&&!D._autoSinkronIds.has(r.id));
   if(!todo.length)return;
   D._autoSinkronBerjalan=true;
   const cache=new Map();
@@ -10069,18 +10069,33 @@ async function hitungUlangSemuaHasil(){
   tt(`Selesai: ${berubah} siswa nilainya diperbarui, ${proses.length-berubah-gagal} sudah sesuai kunci terbaru`+(lewatRemedial?`, ${lewatRemedial} dilewati (remedial)`:'')+(lewatLain?`, ${lewatLain} tanpa data PG`:'')+(gagal?`, ${gagal} gagal`:'')+'.',gagal?'er':'ok');
 }
 
+/* Cari paket soal Pusat di SERVER BARU untuk sebuah hasil siswa. */
+async function cariPaketPusatUntukHasil(r){
+  const col=sasDbReal.collection('schools').doc('PUSAT').collection('exams');
+  if(r.examId){
+    const snap=await col.doc(String(r.examId)).get();
+    if(snap.exists)return normalizeExamRecord({id:snap.id,...snap.data()});
+  }
+  const all=await col.get();
+  const exams=(all.docs||[]).map(d=>normalizeExamRecord({id:d.id,...d.data()}));
+  const pid=r.pg&&r.pg[0]&&r.pg[0].id;
+  if(pid){const m=exams.find(e=>(e.questions||[]).some(q=>q&&q.id===pid));if(m)return m;}
+  const mp=canonicalMapel(r.mapel);
+  const c=exams.filter(e=>canonicalMapel(e.mapel)===mp&&(String(e.kelas)===String(r.kelas)||isSimulasiExam(e)));
+  return c.length===1?c[0]:null;
+}
 async function sinkronKunciTerbaruKeHasil(r,npsn,examCache){
-  if(!r || !r.examId) return 0;
+  if(!r) return 0;
   if(STS_MODE){r._pusatSync={ok:false,why:'mode STS = server lama (hanya lihat). Login ulang pilih SAS Semester 1 (server baru)'};return 0;}
   try{
     // Selalu ambil paket TERBARU dari Firestore Pusat.
     // Kunci PG dan URAIAN sama-sama disinkronkan ke hasil siswa lama.
-    let ex=examCache?examCache.get(r.examId):null;
+    const ck=r.examId||('m:'+r.mapel+'|'+r.kelas);
+    let ex=examCache?examCache.get(ck):null;
     if(!ex){
-      const snap=await sasDbReal.collection('schools').doc('PUSAT').collection('exams').doc(r.examId).get();
-      if(!snap.exists){r._pusatSync={ok:false,why:'paket soal ID '+r.examId+' tidak ditemukan di server Pusat'};return 0;}
-      ex=normalizeExamRecord({id:snap.id,...snap.data()});
-      if(examCache)examCache.set(r.examId,ex);
+      ex=await cariPaketPusatUntukHasil(r);
+      if(!ex){r._pusatSync={ok:false,why:'paket soal Pusat untuk hasil ini tidak ditemukan (ID hasil: '+(r.examId||'kosong')+')'};return 0;}
+      if(examCache)examCache.set(ck,ex);
     }
     /* KUNCI = ADMIN PUSAT SAJA (override kunci sekolah/siswa tidak dipakai untuk koreksi & hitung ulang) */
     const effectiveEx=JSON.parse(JSON.stringify(ex));
@@ -10121,7 +10136,7 @@ async function sinkronKunciTerbaruKeHasil(r,npsn,examCache){
       e.key=newKey;
     });
 
-    r._pusatSync={ok:true,at:Date.now(),examId:r.examId,n:updated};
+    r._pusatSync={ok:true,at:Date.now(),examId:ex.id,keyAt:Number(ex.answerKeyUpdatedAt||ex.updatedAt||0),n:updated};
     if(updated>0){
       const pgCount=(r.pg||[]).length;
       r.correct=cor;
@@ -10328,7 +10343,7 @@ async function koreksiEssay(rid, npsn, mode='normal'){
   if(mode==='normal' && !D.isPusat){
     await pulihkanUraianUjianPertama(r,npsn);
   }
-  if(!D.isPusat && r.examId){
+  if(!D.isPusat){
     const changed=await sinkronKunciTerbaruKeHasil(r,npsn);
     if(r._pusatSync&&!r._pusatSync.ok)tt('Kunci Pusat GAGAL dimuat: '+r._pusatSync.why,'er');
     else if(r._pusatSync&&r._pusatSync.saveErr)tt('Kunci sudah sama dengan Pusat di layar, tapi GAGAL disimpan ke server: '+r._pusatSync.saveErr,'er');
@@ -10351,6 +10366,13 @@ async function koreksiEssay(rid, npsn, mode='normal'){
     </div>`;
   }
  
+  if(!D.isPusat){
+    const ps=r._pusatSync;
+    const wkt=ps&&ps.keyAt?new Date(ps.keyAt).toLocaleString('id-ID'):'-';
+    h+=ps&&ps.ok
+      ?`<div style="margin:0 0 12px;padding:8px 12px;border-radius:10px;background:#ECFDF5;border:1px solid #86EFAC;font-size:.74rem;color:#166534"><b>✓ Kunci sama dengan Admin Pusat (server baru)</b> · paket ${escHasil(String(ps.examId))} · kunci Pusat terakhir diubah: ${escHasil(wkt)}${ps.n?' · '+ps.n+' kunci diperbarui':''}</div>`
+      :`<div style="margin:0 0 12px;padding:8px 12px;border-radius:10px;background:#FEF2F2;border:1px solid #FCA5A5;font-size:.74rem;color:#991B1B"><b>✗ Kunci BELUM disamakan dengan Admin Pusat</b> — ${escHasil(ps?ps.why:'sinkron tidak berjalan')}</div>`;
+  }
   /* Satu scrollbar untuk seluruh isi koreksi. Sebelumnya PG dan Uraian
      masing-masing mempunyai scrollbar sendiri sehingga ketika PG No. 28-30
      sedang discroll, bagian Uraian berada di luar area yang terlihat dan
