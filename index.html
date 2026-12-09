@@ -3101,6 +3101,8 @@ function normalizeQuestion(q){
       out.answer=(n>=1 && n<=10 && !out.answerIsZeroBased)?n-1:n;
     } else out.answer=0;
   }
+  /* Kunci yang sudah dinormalisasi selalu 0-based; tandai agar normalisasi ulang tidak menggesernya lagi. */
+  if(out.type!=='essay'&&out.answer!=null&&Number.isFinite(Number(out.answer)))out.answerIsZeroBased=true;
   if(out.key==null){
     const k=out.answerKey??out.kunciJawaban??out.jawaban??out.jawabanUraian;
     if(k!=null)out.key=String(k);
@@ -3122,8 +3124,12 @@ function usableQuestionList(value){
 function normalizeExamRecord(ex){
   if(!ex)return ex;
   const m=canonicalMapel(ex.mapel);
-  const questions=normalizeQuestionList(ex.questions).map(normalizeQuestion);
-  const draft=ex.draftQuestions==null?ex.draftQuestions:normalizeQuestionList(ex.draftQuestions).map(normalizeQuestion);
+  /* PERBAIKAN KUNCI GESER: kunci angka tanpa penanda dulu selalu dianggap 1-based (C=2 dibaca B).
+     Jika dalam satu paket ada kunci bernilai 0 (=A), berarti paket itu 0-based, jadi semua kunci angkanya dibaca 0-based. */
+  const zeroBased=l=>{try{return normalizeQuestionList(l).some(q=>q&&typeof q==='object'&&q.type!=='essay'&&q.answer!=null&&/^\d+$/.test(String(q.answer).trim())&&Number(q.answer)===0);}catch(_e){return false;}};
+  const zbQ=zeroBased(ex.questions),zbD=ex.draftQuestions==null?false:zeroBased(ex.draftQuestions);
+  const questions=normalizeQuestionList(ex.questions).map(q=>normalizeQuestion(zbQ&&q&&typeof q==='object'?{...q,answerIsZeroBased:true}:q));
+  const draft=ex.draftQuestions==null?ex.draftQuestions:normalizeQuestionList(ex.draftQuestions).map(q=>normalizeQuestion(zbD&&q&&typeof q==='object'?{...q,answerIsZeroBased:true}:q));
   const examVersion=isPendidikanPancasila(m)?normalizeExamVersion(ex.examVersion):'';
   return {...ex,mapel:m,questions,draftQuestions:draft,examVersion};
 }
