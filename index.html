@@ -10069,6 +10069,18 @@ async function hitungUlangSemuaHasil(){
   tt(`Selesai: ${berubah} siswa nilainya diperbarui, ${proses.length-berubah-gagal} sudah sesuai kunci terbaru`+(lewatRemedial?`, ${lewatRemedial} dilewati (remedial)`:'')+(lewatLain?`, ${lewatLain} tanpa data PG`:'')+(gagal?`, ${gagal} gagal`:'')+'.',gagal?'er':'ok');
 }
 
+async function pakaiPaketPusat(rid,npsn,examId){
+  const r=(D.rs||[]).find(x=>x.id===rid);
+  if(!r)return tt('Hasil tidak ditemukan.','er');
+  ld('Menyamakan dengan paket Pusat yang dipilih...');
+  try{
+    r.examId=examId;
+    await sasDbReal.collection('schools').doc(String(npsn)).collection('results').doc(r.id).update({examId:examId});
+    await sinkronKunciTerbaruKeHasil(r,npsn);
+    hd();cMo();renderHasil($('aC'));
+    koreksiEssay(rid,npsn);
+  }catch(e){hd();tt('Gagal memakai paket: '+(e.code||e.message),'er');}
+}
 /* Cari paket soal Pusat di SERVER BARU untuk sebuah hasil siswa. */
 async function cariPaketPusatUntukHasil(r){
   const col=sasDbReal.collection('schools').doc('PUSAT').collection('exams');
@@ -10136,7 +10148,8 @@ async function sinkronKunciTerbaruKeHasil(r,npsn,examCache){
       e.key=newKey;
     });
 
-    r._pusatSync={ok:true,at:Date.now(),examId:ex.id,keyAt:Number(ex.answerKeyUpdatedAt||ex.updatedAt||0),n:updated};
+    const k3=qs.filter(x=>x&&x.type!=='essay').slice(0,3).map(x=>OL_FULL[normalizeStudentAnswer(x.answer)]||'?').join(', ');
+    r._pusatSync={ok:true,k3:k3,at:Date.now(),examId:ex.id,keyAt:Number(ex.answerKeyUpdatedAt||ex.updatedAt||0),n:updated};
     if(updated>0){
       const pgCount=(r.pg||[]).length;
       r.correct=cor;
@@ -10353,6 +10366,22 @@ async function koreksiEssay(rid, npsn, mode='normal'){
     }
   }
   /* Kunci di menu Koreksi selalu sama dengan kunci Admin Pusat (tanpa override sekolah/siswa). */
+  let sibHtml='';
+  if(!D.isPusat){
+    try{
+      const allP=await sasDbReal.collection('schools').doc('PUSAT').collection('exams').get();
+      const mpK=canonicalMapel(r.mapel);
+      const lst=(allP.docs||[]).map(d=>normalizeExamRecord({id:d.id,...d.data()})).filter(e=>canonicalMapel(e.mapel)===mpK&&(String(e.kelas)===String(r.kelas)||isSimulasiExam(e)));
+      if(lst.length>1){
+        sibHtml='<div style="margin-top:8px;font-size:.72rem;color:#7C2D12"><b>Ada '+lst.length+' paket '+escHasil(String(r.mapel))+' di Pusat. Pilih paket yang kuncinya benar:</b>'+lst.map(e=>{
+          const k=(e.questions||[]).filter(x=>x&&x.type!=='essay').slice(0,3).map(x=>OL_FULL[normalizeStudentAnswer(x.answer)]||'?').join(', ');
+          const t=Number(e.answerKeyUpdatedAt||e.updatedAt||0);
+          const cur=String(e.id)===String(r.examId);
+          return '<div style="margin-top:4px;padding:6px 8px;border:1px solid #FDBA74;border-radius:8px;background:#FFF7ED;display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap"><span>'+escHasil(String(e.id))+' · diubah '+escHasil(t?new Date(t).toLocaleString('id-ID'):'-')+' · kunci no.1-3: <b>'+escHasil(k)+'</b>'+(cur?' · <b>(dipakai hasil ini)</b>':'')+'</span>'+(cur?'':'<button class="bt bt1 bts" onclick="pakaiPaketPusat(\''+rid+'\',\''+npsn+'\',\''+e.id+'\')">Pakai paket ini</button>')+'</div>';
+        }).join('')+'</div>';
+      }
+    }catch(_e){console.warn('[DAFTAR PAKET PUSAT]',_e);}
+  }
   const isRemedialCorrection=mode==='remedial';
    const pgArr = isRemedialCorrection ? (r.remedialPg || []) : (r.pg || []);
    const esArr = isRemedialCorrection ? (r.remedialEssays || []) : (r.essays || []);
@@ -10370,7 +10399,7 @@ async function koreksiEssay(rid, npsn, mode='normal'){
     const ps=r._pusatSync;
     const wkt=ps&&ps.keyAt?new Date(ps.keyAt).toLocaleString('id-ID'):'-';
     h+=ps&&ps.ok
-      ?`<div style="margin:0 0 12px;padding:8px 12px;border-radius:10px;background:#ECFDF5;border:1px solid #86EFAC;font-size:.74rem;color:#166534"><b>✓ Kunci sama dengan Admin Pusat (server baru)</b> · paket ${escHasil(String(ps.examId))} · kunci Pusat terakhir diubah: ${escHasil(wkt)}${ps.n?' · '+ps.n+' kunci diperbarui':''}</div>`
+      ?`<div style="margin:0 0 12px;padding:8px 12px;border-radius:10px;background:#ECFDF5;border:1px solid #86EFAC;font-size:.74rem;color:#166534"><b>✓ Kunci sama dengan Admin Pusat (server baru)</b> · paket ${escHasil(String(ps.examId))} · kunci Pusat terakhir diubah: ${escHasil(wkt)}${ps.n?' · '+ps.n+' kunci diperbarui':''} · kunci no.1-3 di paket ini: <b>${escHasil(ps.k3||'-')}</b>${sibHtml}</div>`
       :`<div style="margin:0 0 12px;padding:8px 12px;border-radius:10px;background:#FEF2F2;border:1px solid #FCA5A5;font-size:.74rem;color:#991B1B"><b>✗ Kunci BELUM disamakan dengan Admin Pusat</b> — ${escHasil(ps?ps.why:'sinkron tidak berjalan')}</div>`;
   }
   /* Satu scrollbar untuk seluruh isi koreksi. Sebelumnya PG dan Uraian
