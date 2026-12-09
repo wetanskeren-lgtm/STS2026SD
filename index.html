@@ -8906,7 +8906,7 @@ async function cetakHasilSiswa(rid,npsn){
    <div style="margin:3px 0"><b>Perhitungan:</b> ${pgc?'PG '+Number(r.correct||0)+'/'+pgc+' = '+ps+'. ':''}${es.length?'Uraian rata-rata '+escore+'. ':''}${r.nilaiRemedial!==undefined&&r.nilaiRemedial!==null&&r.nilaiRemedial!==''?'Nilai akhir setelah remedial = ('+nilaiDasarRemedial(r)+' + '+r.nilaiRemedial+') : 2 = '+fs+'.':(pgc&&es.length?'Nilai akhir = 50% PG + 50% Uraian = '+fs+'.':'Nilai akhir = '+fs+'.')}</div>
    ${pg.length?`<h3>A. PG — KUNCI & JAWABAN SISWA (tanpa soal)</h3><table class="pg-tabel" style="width:100%;border-collapse:collapse;border:1px solid #000"><thead><tr><th>No</th><th>Jawaban Siswa</th><th>Kunci</th><th>Hasil</th></tr></thead><tbody>${pgr}</tbody></table>`:''}
    ${es.length?`<h3>B. URAIAN — SOAL, JAWABAN SISWA & NILAI</h3><table style="width:100%;border-collapse:collapse;border:1px solid #000"><thead><tr><th style="width:5%">No</th><th>Soal Uraian</th><th>Jawaban Siswa</th><th style="width:12%">Nilai</th></tr></thead><tbody>${esr}</tbody></table>`:''}
-   <p class="blok-cetak" style="padding:4px;border:1px solid #aaa"><b>Catatan:</b> ${catatanHasilCetak(r)}</p>
+   <p class="blok-cetak" style="padding:4px;border:1px solid #aaa"><b>Catatan:</b> ${catatanHasilCetak(r)}</p>${(!D.isPusat&&r._pusatSync)?`<p style="font-size:7pt;margin:3px 0;color:#555">Kunci: ${r._pusatSync.ok?'sama dengan Admin Pusat (paket '+escHasil(r._pusatSync.examId)+')':'BELUM sama dengan Admin Pusat — '+escHasil(r._pusatSync.why||'')}</p>`:''}
    <div class="blok-cetak ttd" style="display:flex;justify-content:space-between;align-items:flex-start;gap:28px;margin-top:16px!important;page-break-inside:avoid;break-inside:avoid">
       <div style="text-align:center;width:45%;min-width:0"><b>${escHasil(jabatanGuru)}</b><div style="height:42px"></div><b>(........................................)</b></div>
       <div style="text-align:center;width:45%;min-width:0"><div>Majalengka, ...............</div><b>Kepala Sekolah</b><div style="height:42px"></div>(........................................)</div>
@@ -10077,14 +10077,14 @@ async function sinkronKunciTerbaruKeHasil(r,npsn,examCache){
     let ex=examCache?examCache.get(r.examId):null;
     if(!ex){
       const snap=await soalR().doc(r.examId).get();
-      if(!snap.exists) return 0;
+      if(!snap.exists){r._pusatSync={ok:false,why:'paket soal ID '+r.examId+' tidak ditemukan di server Pusat'};return 0;}
       ex=normalizeExamRecord({id:snap.id,...snap.data()});
       if(examCache)examCache.set(r.examId,ex);
     }
     /* KUNCI = ADMIN PUSAT SAJA (override kunci sekolah/siswa tidak dipakai untuk koreksi & hitung ulang) */
     const effectiveEx=JSON.parse(JSON.stringify(ex));
     const qs=Array.isArray(effectiveEx.questions)?effectiveEx.questions:[];
-    if(!qs.length) return 0;
+    if(!qs.length){r._pusatSync={ok:false,why:'paket Pusat tidak punya soal'};return 0;}
 
     let updated=0,cor=0;
 
@@ -10120,6 +10120,7 @@ async function sinkronKunciTerbaruKeHasil(r,npsn,examCache){
       e.key=newKey;
     });
 
+    r._pusatSync={ok:true,at:Date.now(),examId:r.examId,n:updated};
     if(updated>0){
       const pgCount=(r.pg||[]).length;
       r.correct=cor;
@@ -10156,6 +10157,7 @@ async function sinkronKunciTerbaruKeHasil(r,npsn,examCache){
     return updated;
   }catch(e){
     console.warn('[SINKRON KUNCI PUSAT KE HASIL]',e);
+    r._pusatSync={ok:false,why:String((e&&(e.code||e.message))||e)};
     return 0;
   }
 }
@@ -10326,6 +10328,7 @@ async function koreksiEssay(rid, npsn, mode='normal'){
   }
   if(!D.isPusat && r.examId){
     const changed=await sinkronKunciTerbaruKeHasil(r,npsn);
+    if(r._pusatSync&&!r._pusatSync.ok)tt('Kunci Pusat GAGAL dimuat: '+r._pusatSync.why,'er');
     if(changed>0){
       renderHasil($('aC'));
       tt(`${changed} kunci soal diperbarui dari Admin Pusat.`,'ok');
