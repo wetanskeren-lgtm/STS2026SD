@@ -9964,8 +9964,8 @@ async function hitungUlangHasilSiswa(rid,npsn){
     const snap=await soalR().doc(r.examId).get();
     if(!snap.exists){hd();return tt('Paket soal tidak ditemukan di Server SAS 2026.','er');}
     const ex=normalizeExamRecord({id:snap.id,...snap.data()});
-    const effectiveOverride=await loadEffectiveKeyOverride(npsn,r.examId,r.kelas,r.rombel||'-',r.nis||'');
-    const effectiveEx=applySchoolKeyOverride(ex,effectiveOverride);
+    /* KUNCI = ADMIN PUSAT SAJA (override kunci sekolah/siswa tidak dipakai untuk koreksi & hitung ulang) */
+    const effectiveEx=JSON.parse(JSON.stringify(ex));
     const qs=Array.isArray(effectiveEx.questions)?effectiveEx.questions:[];
     if(!qs.length){hd();return tt('Paket soal tidak memiliki pertanyaan.','er');}
     let cor=0,updated=0;
@@ -10048,8 +10048,8 @@ async function sinkronKunciTerbaruKeHasil(r,npsn){
     const snap=await soalR().doc(r.examId).get();
     if(!snap.exists) return 0;
     const ex=normalizeExamRecord({id:snap.id,...snap.data()});
-    const effectiveOverride=await loadEffectiveKeyOverride(npsn,r.examId,r.kelas,r.rombel||'-',r.nis||'');
-    const effectiveEx=applySchoolKeyOverride(ex,effectiveOverride);
+    /* KUNCI = ADMIN PUSAT SAJA (override kunci sekolah/siswa tidak dipakai untuk koreksi & hitung ulang) */
+    const effectiveEx=JSON.parse(JSON.stringify(ex));
     const qs=Array.isArray(effectiveEx.questions)?effectiveEx.questions:[];
     if(!qs.length) return 0;
 
@@ -10298,18 +10298,7 @@ async function koreksiEssay(rid, npsn, mode='normal'){
       tt(`${changed} kunci soal diperbarui dari Admin Pusat.`,'ok');
     }
   }
-  // Gunakan kunci paling spesifik: per siswa -> sekolah/kelas/rombel.
-  if(!D.isPusat && r.examId){
-    try{
-      const ov=await loadEffectiveKeyOverride(D.sch.npsn,r.examId,r.kelas,r.rombel||'-',r.nis||'');
-      if(ov){
-        const qs=[...(r.pg||[]),...(r.essays||[])];
-        const keyed=applySchoolKeyOverride({questions:qs},ov).questions||[];
-        (r.pg||[]).forEach((g,i)=>{if(keyed[i]&&keyed[i].answer!==undefined)g.correctAns=keyed[i].answer;});
-        (r.essays||[]).forEach((e,i)=>{const q=keyed[(r.pg||[]).length+i];if(q&&q.key!==undefined)e.key=q.key;});
-      }
-    }catch(e){ console.warn('[KUNCI LOKAL/PER SISWA KOREKSI]',e); }
-  }
+  /* Kunci di menu Koreksi selalu sama dengan kunci Admin Pusat (tanpa override sekolah/siswa). */
   const isRemedialCorrection=mode==='remedial';
    const pgArr = isRemedialCorrection ? (r.remedialPg || []) : (r.pg || []);
    const esArr = isRemedialCorrection ? (r.remedialEssays || []) : (r.essays || []);
