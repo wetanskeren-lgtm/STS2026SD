@@ -10083,16 +10083,24 @@ async function pakaiPaketPusat(rid,npsn,examId){
 }
 /* Cari paket soal Pusat di SERVER BARU untuk sebuah hasil siswa. */
 async function cariPaketPusatUntukHasil(r){
+  /* Paket yang dipakai = paket Pusat TERBARU (kunci terakhir diubah) yang soalnya sama dengan hasil siswa ini.
+     Paket lama yang soalnya sama otomatis diabaikan (tidak dihapus). */
   const col=sasDbReal.collection('schools').doc('PUSAT').collection('exams');
-  if(r.examId){
-    const snap=await col.doc(String(r.examId)).get();
-    if(snap.exists)return normalizeExamRecord({id:snap.id,...snap.data()});
-  }
   const all=await col.get();
   const exams=(all.docs||[]).map(d=>normalizeExamRecord({id:d.id,...d.data()}));
-  const pid=r.pg&&r.pg[0]&&r.pg[0].id;
-  if(pid){const m=exams.find(e=>(e.questions||[]).some(q=>q&&q.id===pid));if(m)return m;}
   const mp=canonicalMapel(r.mapel);
+  const g0=(r.pg&&r.pg[0])||null;
+  const nz=t=>String(t||'').replace(/\s+/g,' ').trim();
+  const tm=e=>Number(e.answerKeyUpdatedAt||e.updatedAt||0);
+  const cocok=e=>{
+    if(!g0||canonicalMapel(e.mapel)!==mp)return false;
+    if(!(String(e.kelas)===String(r.kelas)||isSimulasiExam(e)))return false;
+    return (e.questions||[]).some(q=>q&&q.type!=='essay'&&((g0.id&&q.id===g0.id)||(nz(q.text)&&nz(q.text)===nz(g0.text))));
+  };
+  const cur=r.examId?exams.find(e=>String(e.id)===String(r.examId)):null;
+  const cand=exams.filter(cocok).sort((x,y)=>tm(y)-tm(x));
+  if(cand.length&&(!cur||tm(cand[0])>tm(cur)))return cand[0];
+  if(cur)return cur;
   const c=exams.filter(e=>canonicalMapel(e.mapel)===mp&&(String(e.kelas)===String(r.kelas)||isSimulasiExam(e)));
   return c.length===1?c[0]:null;
 }
@@ -10109,6 +10117,7 @@ async function sinkronKunciTerbaruKeHasil(r,npsn,examCache){
       if(!ex){r._pusatSync={ok:false,why:'paket soal Pusat untuk hasil ini tidak ditemukan (ID hasil: '+(r.examId||'kosong')+')'};return 0;}
       if(examCache)examCache.set(ck,ex);
     }
+    if(String(r.examId||'')!==String(ex.id)){r.examId=ex.id;try{await sasDbReal.collection('schools').doc(String(npsn)).collection('results').doc(r.id).update({examId:ex.id});}catch(_e){}}
     /* KUNCI = ADMIN PUSAT SAJA (override kunci sekolah/siswa tidak dipakai untuk koreksi & hitung ulang) */
     const effectiveEx=JSON.parse(JSON.stringify(ex));
     const qs=Array.isArray(effectiveEx.questions)?effectiveEx.questions:[];
