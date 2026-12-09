@@ -2752,6 +2752,8 @@ service cloud.firestore {
 
     </div>
 
+    <button class="bt bt3 w-full justify-center" style="margin-top:10px" onclick="cekKirim()"><i class="fas fa-paper-plane"></i> Cek Pengiriman / Kirim Ulang</button>
+
     <div id="sLError" style="display:none;text-align:center;color:var(--er);font-size:.85rem;margin-top:10px"></div>
 
   </div>
@@ -4907,6 +4909,7 @@ function autoSaveLocal(){
   if(!D.cEx || !D.st) return;
 
   const data = {
+    npsn: D.sch&&D.sch.npsn,
     exam: D.cEx,
     an: D.an,
     tL: D.tL,
@@ -5370,14 +5373,11 @@ function cfF(){const a=Object.keys(D.an).length,t=D.cEx.questions.length;oMo(`<d
 
 
 async function saveResultBoth(npsn,rid,data){
-  const payload=JSON.parse(JSON.stringify(data));
-  const results=await Promise.allSettled([
-    db.collection('schools').doc(npsn).collection('results').doc(rid).set(payload),
-    dbMirrorNoop.collection('schools').doc(npsn).collection('results').doc(rid).set(payload)
-  ]);
-  const failed=results.filter(r=>r.status==='rejected');
-  if(failed.length===2) throw failed[0].reason;
-  if(failed.length) console.warn('[DUAL SERVER] satu server gagal menyimpan hasil',failed[0].reason);
+  /* Berhasil HANYA bila server asli menerima dan dokumennya terbaca kembali. */
+  const ref=rR(npsn).doc(rid);
+  await withTimeout(ref.set(JSON.parse(JSON.stringify(data))),20000,'Pengiriman terlalu lama.');
+  const cek=await withTimeout(ref.get({source:'server'}),15000,'Pengecekan server terlalu lama.');
+  if(!cek.exists)throw new Error('Data belum ada di server.');
   return true;
 }
 
@@ -5637,7 +5637,7 @@ async function finEx(){
   // Hanya ujian biasa yang membuat dokumen hasil baru.
   // ============================================================
   const r={
-    id:uid(),
+    id:ex._rid||(ex._rid=uid()),
     examId:ex.id,
     kelas:s.kelas,
     rombel:s.rombel||'-',
@@ -5663,8 +5663,13 @@ async function finEx(){
     originalExamId:ex.isSusulan?String(ex.originalExamId||ex.id):null
   };
 
+  /* Simpan salinan di HP sebelum mengirim. */
+  const kunciKirim='sasKirim_'+D.sch.npsn+'_'+r.id;
+  try{autoSaveLocal();localStorage.setItem(kunciKirim,JSON.stringify({npsn:D.sch.npsn,draft:studentExamLocalKey(s.nis,ex),r:r}));}catch(_e){}
+
   try{
     await saveResultBoth(D.sch.npsn,r.id,r);
+    try{localStorage.removeItem(kunciKirim);}catch(_e){}
 
     localStorage.removeItem(studentExamLocalKey(s.nis,ex));
 
@@ -11244,6 +11249,72 @@ async function sertAdminKelas(dariHasil){
   },1500);
   setTimeout(()=>clearInterval(timer),30*60*1000);
 })();
+</script>
+<script>
+/* ===== CEK PENGIRIMAN & KIRIM ULANG (Login Siswa) ===== */
+let KU=[];
+function kuBaca(){
+  const out=[],pakai={};
+  Object.keys(localStorage).filter(k=>k.indexOf('sasKirim_')===0).forEach(k=>{
+    try{const v=JSON.parse(localStorage.getItem(k));pakai[v.draft]=1;out.push({k:k,npsn:v.npsn,r:v.r,draft:v.draft});}catch(_e){}
+  });
+  Object.keys(localStorage).filter(k=>k.indexOf('ujian_')===0&&k.indexOf('ujian_cache_')!==0&&!pakai[k]).forEach(k=>{
+    try{const d=JSON.parse(localStorage.getItem(k));if(d&&d.exam&&d.exam.questions)out.push({k:k,draft:k,d:d,npsn:d.npsn,nis:k.split('_')[1]});}catch(_e){}
+  });
+  return out;
+}
+function cekKirim(){
+  KU=kuBaca();
+  const baris=KU.map((x,i)=>{
+    const ex=x.d&&x.d.exam;
+    const judul=x.r?x.r.nama+' - '+x.r.mapel:'NIS '+x.nis+' - '+ex.mapel;
+    const info=x.r?'Sudah ditekan Selesai, belum dipastikan sampai':'Draf di HP: '+Object.values(x.d.an||{}).filter(v=>v!==''&&v!=null).length+' dari '+ex.questions.length+' soal terjawab';
+    return '<div class="cd" style="padding:12px;margin-bottom:8px;text-align:left"><b>'+escHasil(judul)+'</b><div id="ku'+i+'" style="font-size:.8rem;margin:4px 0 8px">'+escHasil(info)+'</div><button class="bt bt1 bts" onclick="kirimUlang('+i+',this)">Cek &amp; Kirim Ulang</button></div>';
+  }).join('');
+  oMo('<div class="text-center"><h3 style="margin-bottom:10px">Data di HP Ini</h3>'+(baris||'<p style="font-size:.85rem">Tidak ada jawaban tertahan di HP ini. Ini belum berarti sudah sampai: minta admin sekolah mengecek menu Hasil.</p>')+'<button class="bt bt3 bts" onclick="cMo()">Tutup</button></div>');
+}
+function kuSusun(x,stu){
+  const ex=x.d.exam,an=x.d.an||{},essays=[],pg=[];let cor=0;
+  ex.questions.forEach((q,i)=>{
+    if(q.type==='essay')essays.push({id:q.id,text:q.text,image:q.image||'',key:q.key||'',answer:an[i]||'',score:0,graded:false});
+    else{if(sameStudentAnswer(an[i],q.answer))cor++;
+      pg.push({id:q.id,text:q.text,image:q.image||'',options:(q.options||[]).map(o=>typeof o==='object'&&o!==null?(o.text||''):String(o)),studentAns:normalizeStudentAnswer(an[i]),correctAns:normalizeStudentAnswer(q.answer)});}
+  });
+  const n=ex.questions.length-essays.length,auto=n>0?Math.round(cor/n*100):0;
+  const r={id:ex._rid||('kr_'+stu.nis+'_'+ex.id+(ex.isSusulan?'_s':'')),examId:ex.id,kelas:stu.kelas,rombel:stu.rombel||'-',mapel:canonicalMapel(ex.mapel),nama:stu.nama,nis:stu.nis,foto:stu.foto||'',score:essays.length?0:auto,autoScore:auto,correct:cor,total:ex.questions.length,essays:essays,mainEssays:essays,pg:pg,timeUsed:Math.max(0,ex.timeLimit*60-(x.d.tL||0)),timestamp:x.d.savedAt||Date.now(),isRemedial:false,isSusulan:!!ex.isSusulan,attemptType:ex.isSusulan?'susulan':'utama',originalExamId:ex.isSusulan?String(ex.originalExamId||ex.id):null};
+  if(essays.length)r.essayScore=0;
+  return r;
+}
+async function kirimUlang(i,btn){
+  const x=KU[i],el=document.getElementById('ku'+i),npsn=x.npsn||$v('sN');
+  const kata=t=>{el.textContent=t;};
+  if(x.d&&x.d.exam.isRemedial)return kata('Ini remedial. Login seperti biasa lalu selesaikan lagi.');
+  if(!npsn)return kata('Isi NPSN di halaman login dulu.');
+  btn.disabled=true;kata('Mengecek server...');
+  try{
+    const nis=x.r?x.r.nis:x.nis,exId=x.r?x.r.examId:x.d.exam.id,susulan=x.r?!!x.r.isSusulan:!!x.d.exam.isSusulan;
+    const snap=await withTimeout(rR(npsn).where('nis','==',nis).get({source:'server'}),15000,'Server tidak menjawab.');
+    const ada=snap.docs.some(d=>{const v=d.data();return !v.isRemedial&&String(v.examId)===String(exId)&&!!v.isSusulan===susulan;});
+    if(!ada){
+      let r=x.r;
+      if(!r){
+        const ws=await withTimeout(wR(npsn).get(),15000,'Data siswa tidak terbaca.');
+        const stu=ws.docs.map(d=>d.data()).find(v=>String(v.nis)===String(nis));
+        if(!stu)throw new Error('Siswa tidak ditemukan di NPSN ini.');
+        if(String(stu.password==null?'':stu.password).trim()!==String($v('sW')).trim()){
+          btn.disabled=false;return kata('Tutup jendela ini, ketik password siswa di kolom Password, lalu coba lagi.');
+        }
+        if(!btn.dataset.yakin){btn.dataset.yakin=1;btn.disabled=false;btn.textContent='Ya, siswa sudah selesai. Kirim';return kata('Belum ada di server. Jawaban yang terkirim tidak bisa dilanjutkan lagi.');}
+        r=kuSusun(x,stu);
+      }
+      kata('Mengirim...');
+      await saveResultBoth(npsn,r.id,r);
+    }
+    localStorage.removeItem(x.k);localStorage.removeItem(x.draft);
+    kata(ada?'Sudah ada di server. Minta admin muat ulang menu Hasil.':'Berhasil terkirim dan sudah dicek di server.');
+    btn.style.display='none';
+  }catch(e){btn.disabled=false;kata('Belum terkirim, data tetap aman di HP. '+(e.message||e));}
+}
 </script>
 </body> 
 </html>
