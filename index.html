@@ -6118,6 +6118,7 @@ function previewPDF(blob, filename){
 function aTab(t,el){
 
   if(window.event)window.event.preventDefault();
+  D._nmAktif=false;
 
   document.querySelectorAll('#aSB a').forEach(a=>a.classList.remove('on'));if(el)el.classList.add('on');
 
@@ -9497,6 +9498,7 @@ async function renderKoreksiRemedial(c){
 }
 
 function renderHasil(c){ 
+  if(D._nmAktif&&document.getElementById('nmForm'))return;
   if(!D.isPusat){setTimeout(function(){autoSinkronKunciHasil();},0);}
   if(!D.hasilFilter)D.hasilFilter={kelas:'',rombel:'',mapel:''}; 
   const fk=D.hasilFilter.kelas||'',fr=D.hasilFilter.rombel||'',fm=D.hasilFilter.mapel||''; 
@@ -9505,7 +9507,7 @@ function renderHasil(c){
   const rOpts=fk?[...new Set(listAll.filter(r=>String(r.kelas)===String(fk)).map(r=>r.rombel||'-'))].sort():[]; 
   const mOpts=(fk&&fr)?[...new Set(listAll.filter(r=>String(r.kelas)===String(fk)&&(r.rombel||'-')===fr).map(r=>r.mapel))].sort():[]; 
  
-  let h=`<div class="asu"><div class="flex items-center justify-between flex-wrap gap-3 mb-4"><h2 style="font-size:1.5rem;margin:0">Hasil Ujian ${D.isPusat?'(Semua Sekolah)':''}</h2>${!D.isPusat?`<div class="flex gap-2 flex-wrap"><button class="bt bt2 bts" onclick="renderCetakSemuaMapelSiswa($('aC'))" title="Cetak semua mata pelajaran per siswa"><i class="fas fa-print"></i> Cetak Semua Mapel</button><button class="bt bts" style="background:#C9A227;color:#fff" onclick="renderSertifikatAdmin($('aC'))" title="Cetak sertifikat apresiasi ASAS digital"><i class="fas fa-award"></i> Cetak Sertifikat</button></div>`:''}</div> 
+  let h=`<div class="asu"><div class="flex items-center justify-between flex-wrap gap-3 mb-4"><h2 style="font-size:1.5rem;margin:0">Hasil Ujian ${D.isPusat?'(Semua Sekolah)':''}</h2>${!D.isPusat?`<div class="flex gap-2 flex-wrap"><button class="bt bt1 bts" onclick="bukaInputNilaiManual(D.hasilFilter.kelas,D.hasilFilter.rombel)" title="Input nilai akhir ujian kertas Kelas 1-3"><i class="fas fa-keyboard"></i> Input Nilai ASAS (Kertas)</button><button class="bt bt2 bts" onclick="renderCetakSemuaMapelSiswa($('aC'))" title="Cetak semua mata pelajaran per siswa"><i class="fas fa-print"></i> Cetak Semua Mapel</button><button class="bt bts" style="background:#C9A227;color:#fff" onclick="renderSertifikatAdmin($('aC'))" title="Cetak sertifikat apresiasi ASAS digital"><i class="fas fa-award"></i> Cetak Sertifikat</button></div>`:''}</div> 
     ${!D.isPusat?`<div class="mb-4" style="padding:10px 14px;border-radius:10px;background:#FFFBEB;border:1px solid #F5D77A;font-size:.8rem;color:#7C5A00"><i class="fas fa-award mr-2"></i><b>Sertifikat Apresiasi ASAS Digital</b> akan bisa diunduh setelah semua nilai siswa selesai dikoreksi (PG otomatis dan uraian oleh guru). Klik <b>Cetak Sertifikat</b> untuk melihat status tiap siswa.</div>`:''} 
     <div class="cd mb-6" style="padding:16px 20px;border-color:var(--ac);border-style:dashed"> 
       <p class="mb-3 font-bold" style="font-size:.85rem"><i class="fas fa-filter mr-2" style="color:var(--ac)"></i>Filter Hasil Ujian <span style="color:var(--er)">*</span> <span style="font-weight:400;color:var(--mt);font-size:.75rem">(hasil disembunyikan dulu &mdash; pilih Kelas, Rombel & Mapel agar rapi dan mudah diperiksa)</span></p> 
@@ -9549,8 +9551,8 @@ function renderHasil(c){
       if(remedialEssayPending){stC='var(--inf)';stL='KOREKSI URAIAN REMEDIAL';}
       else if(r.essays&&r.essays.length>0){const isGraded=r.essays.every(e=>e.graded===true);if(isGraded){if(sc>=70){stC='var(--ok)';stL='Tuntas';}else{stC='var(--er)';stL='Belum Tuntas';}}else{stC='var(--inf)';stL='Menunggu';}}
       else if(sc>=70){stC='var(--ok)';stL='Tuntas';}else{stC='var(--er)';stL='Belum Tuntas';}
-      const pgSc=r.autoScore||0;const esSc=(r.essays&&r.essays.length>0)?(r.essayScore!==undefined?r.essayScore:'?'):'-';const dasarSc=nilaiDasarRemedial(r);const remSc=remedialEssayPending?'Menunggu Koreksi':((r.nilaiRemedial===undefined||r.nilaiRemedial===null||r.nilaiRemedial==='')?'-':r.nilaiRemedial);const finalSc=Number(r.score||dasarSc);if(remedialEssayPending){stL='MENUNGGU KOREKSI URAIAN REMEDIAL';stC='var(--inf)';}else if(r.nilaiRemedial!==undefined&&r.nilaiRemedial!==null&&r.nilaiRemedial!==''){stL='SETELAH REMEDIAL';stC=finalSc>=70?'var(--ok)':'var(--er)';} 
-      h+=`<tr><td style="padding:5px 10px;border-bottom:1px solid var(--bd)">${i+1}</td><td style="padding:5px 10px;text-align:center;border-bottom:1px solid var(--bd)">${r.foto?`<img src="${r.foto}" alt="Foto" style="width:38px;height:38px;border-radius:50%;object-fit:cover;border:2px solid var(--bd)" onerror="this.style.display='none'">`:`<div style="width:38px;height:38px;border-radius:50%;margin:auto;background:var(--bg);display:flex;align-items:center;justify-content:center;color:var(--mt)"><i class="fas fa-user"></i></div>`}</td><td style="padding:5px 10px;border-bottom:1px solid var(--bd);font-weight:600">${r.nama}</td><td style="padding:5px 10px;text-align:center;border-bottom:1px solid var(--bd);color:#00B4D8;font-weight:700">${pgSc}</td><td style="padding:5px 10px;text-align:center;border-bottom:1px solid var(--bd);color:#A855F7;font-weight:700">${esSc}</td><td style="padding:5px 10px;text-align:center;border-bottom:1px solid var(--bd);font-weight:700">${String(dasarSc).replace('.',',')}</td><td style="padding:5px 10px;text-align:center;border-bottom:1px solid var(--bd);font-weight:700;color:${r.nilaiRemedial!==undefined?'var(--ac)':'var(--mt)'}">${remSc}</td><td style="padding:5px 10px;text-align:center;border-bottom:1px solid var(--bd);font-weight:800">${String(finalSc).replace('.',',')}</td><td style="padding:5px 10px;text-align:center;border-bottom:1px solid var(--bd)"><span style="color:${stC};font-weight:700;font-size:.72rem">${stL}</span></td><td style="padding:5px 10px;text-align:center;border-bottom:1px solid var(--bd)"><div class="flex gap-1 justify-center">${!D.isPusat&&remedialEssayPending?`<button class="bt bt1 btx" onclick="koreksiEssay('${r.id}','${g.schoolNpsn}','remedial')" title="KOREKSI URAIAN REMEDIAL" style="padding:3px 8px;font-size:.7rem"><i class="fas fa-pen-to-square"></i></button>`:''}${!D.isPusat&&((r.essays&&r.essays.length>0)||(r.pg&&r.pg.length>0))?`<button class="bt bt5 btx" onclick="koreksiEssay('${r.id}','${g.schoolNpsn}')" title="Koreksi Ujian Pertama / Jawaban" style="padding:3px 8px;font-size:.7rem"><i class="fas fa-pen"></i></button>`:''}${!D.isPusat&&r.pg&&r.pg.length?`<button class="bt bt2 btx" onclick="hitungUlangHasilSiswa('${r.id}','${g.schoolNpsn}')" title="Hitung ulang dengan kunci terbaru" style="padding:3px 8px;font-size:.7rem"><i class="fas fa-rotate"></i></button>`:''}${!D.isPusat&&(Number(r.nilaiRemedial??-1)>=0||nilaiDasarRemedial(r)<70)?`<button class="bt bt5 btx" onclick="inputNilaiRemedial('${r.id}','${g.schoolNpsn}')" title="Input/Ubah Nilai Remedial" style="padding:3px 8px;font-size:.7rem"><i class="fas fa-user-check"></i></button>`:''}${!D.isPusat&&r.nilaiRemedial!==undefined&&r.nilaiRemedial!==null&&r.nilaiRemedial!==''?`<button class="bt bt4 btx" onclick="hapusNilaiRemedial('${r.id}','${g.schoolNpsn}')" title="Hapus Nilai Remedial (kembali ke nilai murni)" style="padding:3px 8px;font-size:.7rem"><i class="fas fa-eraser"></i></button>`:''}<button class="bt bt4 btx" onclick="doHapusHasil('${r.id}','${g.schoolNpsn}')" style="padding:3px 8px;font-size:.7rem"><i class="fas fa-trash"></i></button><button class="bt bt3 btx" onclick="cetakHasilSiswa('${r.id}','${g.schoolNpsn}')" title="Cetak hasil siswa lengkap" style="padding:3px 8px;font-size:.7rem"><i class="fas fa-print"></i></button><button class="bt bt2 btx" onclick="cetakSemuaMapelSiswa('${r.nis||r.nisn||''}','${g.schoolNpsn}')" title="Cetak semua mata pelajaran siswa" style="padding:3px 8px;font-size:.7rem"><i class="fas fa-layer-group"></i></button></div></td></tr>`;}); 
+      const pgSc=r.manual?'-':(r.autoScore||0);const esSc=(r.essays&&r.essays.length>0)?(r.essayScore!==undefined?r.essayScore:'?'):'-';const dasarSc=nilaiDasarRemedial(r);const remSc=remedialEssayPending?'Menunggu Koreksi':((r.nilaiRemedial===undefined||r.nilaiRemedial===null||r.nilaiRemedial==='')?'-':r.nilaiRemedial);const finalSc=Number(r.score||dasarSc);if(remedialEssayPending){stL='MENUNGGU KOREKSI URAIAN REMEDIAL';stC='var(--inf)';}else if(r.nilaiRemedial!==undefined&&r.nilaiRemedial!==null&&r.nilaiRemedial!==''){stL='SETELAH REMEDIAL';stC=finalSc>=70?'var(--ok)':'var(--er)';} 
+      h+=`<tr><td style="padding:5px 10px;border-bottom:1px solid var(--bd)">${i+1}</td><td style="padding:5px 10px;text-align:center;border-bottom:1px solid var(--bd)">${r.foto?`<img src="${r.foto}" alt="Foto" style="width:38px;height:38px;border-radius:50%;object-fit:cover;border:2px solid var(--bd)" onerror="this.style.display='none'">`:`<div style="width:38px;height:38px;border-radius:50%;margin:auto;background:var(--bg);display:flex;align-items:center;justify-content:center;color:var(--mt)"><i class="fas fa-user"></i></div>`}</td><td style="padding:5px 10px;border-bottom:1px solid var(--bd);font-weight:600">${r.nama}${r.manual?' <span style="font-size:.65rem;color:var(--mt)">(kertas)</span>':''}</td><td style="padding:5px 10px;text-align:center;border-bottom:1px solid var(--bd);color:#00B4D8;font-weight:700">${pgSc}</td><td style="padding:5px 10px;text-align:center;border-bottom:1px solid var(--bd);color:#A855F7;font-weight:700">${esSc}</td><td style="padding:5px 10px;text-align:center;border-bottom:1px solid var(--bd);font-weight:700">${String(dasarSc).replace('.',',')}</td><td style="padding:5px 10px;text-align:center;border-bottom:1px solid var(--bd);font-weight:700;color:${r.nilaiRemedial!==undefined?'var(--ac)':'var(--mt)'}">${remSc}</td><td style="padding:5px 10px;text-align:center;border-bottom:1px solid var(--bd);font-weight:800">${String(finalSc).replace('.',',')}</td><td style="padding:5px 10px;text-align:center;border-bottom:1px solid var(--bd)"><span style="color:${stC};font-weight:700;font-size:.72rem">${stL}</span></td><td style="padding:5px 10px;text-align:center;border-bottom:1px solid var(--bd)"><div class="flex gap-1 justify-center">${!D.isPusat&&remedialEssayPending?`<button class="bt bt1 btx" onclick="koreksiEssay('${r.id}','${g.schoolNpsn}','remedial')" title="KOREKSI URAIAN REMEDIAL" style="padding:3px 8px;font-size:.7rem"><i class="fas fa-pen-to-square"></i></button>`:''}${!D.isPusat&&((r.essays&&r.essays.length>0)||(r.pg&&r.pg.length>0))?`<button class="bt bt5 btx" onclick="koreksiEssay('${r.id}','${g.schoolNpsn}')" title="Koreksi Ujian Pertama / Jawaban" style="padding:3px 8px;font-size:.7rem"><i class="fas fa-pen"></i></button>`:''}${!D.isPusat&&r.pg&&r.pg.length?`<button class="bt bt2 btx" onclick="hitungUlangHasilSiswa('${r.id}','${g.schoolNpsn}')" title="Hitung ulang dengan kunci terbaru" style="padding:3px 8px;font-size:.7rem"><i class="fas fa-rotate"></i></button>`:''}${!D.isPusat&&(Number(r.nilaiRemedial??-1)>=0||nilaiDasarRemedial(r)<70)?`<button class="bt bt5 btx" onclick="inputNilaiRemedial('${r.id}','${g.schoolNpsn}')" title="Input/Ubah Nilai Remedial" style="padding:3px 8px;font-size:.7rem"><i class="fas fa-user-check"></i></button>`:''}${!D.isPusat&&r.nilaiRemedial!==undefined&&r.nilaiRemedial!==null&&r.nilaiRemedial!==''?`<button class="bt bt4 btx" onclick="hapusNilaiRemedial('${r.id}','${g.schoolNpsn}')" title="Hapus Nilai Remedial (kembali ke nilai murni)" style="padding:3px 8px;font-size:.7rem"><i class="fas fa-eraser"></i></button>`:''}<button class="bt bt4 btx" onclick="doHapusHasil('${r.id}','${g.schoolNpsn}')" style="padding:3px 8px;font-size:.7rem"><i class="fas fa-trash"></i></button>${r.manual?(!D.isPusat?`<button class="bt bt5 btx" onclick="bukaInputNilaiManual('${r.kelas}','${r.rombel||'-'}')" title="Ubah nilai manual" style="padding:3px 8px;font-size:.7rem"><i class="fas fa-keyboard"></i></button>`:''):`<button class="bt bt3 btx" onclick="cetakHasilSiswa('${r.id}','${g.schoolNpsn}')" title="Cetak hasil siswa lengkap" style="padding:3px 8px;font-size:.7rem"><i class="fas fa-print"></i></button>`}<button class="bt bt2 btx" onclick="cetakSemuaMapelSiswa('${r.nis||r.nisn||''}','${g.schoolNpsn}')" title="Cetak semua mata pelajaran siswa" style="padding:3px 8px;font-size:.7rem"><i class="fas fa-layer-group"></i></button></div></td></tr>`;}); 
     h+=`</tbody></table></div></div>`;}); 
   h+=`</div>`;c.innerHTML=h; 
 } 
@@ -9690,7 +9692,7 @@ async function cetakSemuaMapelSiswa(nis,npsn){
       const m=canonicalMapel(r.mapel)||'Tanpa Mapel';
       const t=Number(r.updatedAt||r.submittedAt||r.createdAt||0);
       const prev=byMapel.get(m);
-      if(!prev||t>=Number(prev.updatedAt||prev.submittedAt||prev.createdAt||0))byMapel.set(m,r);
+      if(hasilLebihUtama(r,prev,x=>Number(x.updatedAt||x.submittedAt||x.createdAt||0)))byMapel.set(m,r);
     });
     const rows=[...byMapel.entries()].sort((a,b)=>a[0].localeCompare(b[0],'id'));
 
@@ -9923,11 +9925,11 @@ async function cRekapPDF(filterKelas, filterMapel, filterRombel){
           st = (r.score||0) >= 70 ? 'Tuntas' : 'REMEDIAL'; 
         } 
          
-        const pgSc2=r.autoScore||0;const esSc2=(r.essays&&r.essays.length>0)?(r.essayScore!==undefined?r.essayScore:'?'):'-';html += `<tr style="page-break-inside:avoid;break-inside:avoid"> 
+        const pgSc2=r.manual?'-':(r.autoScore||0);const esSc2=(r.essays&&r.essays.length>0)?(r.essayScore!==undefined?r.essayScore:'?'):'-';html += `<tr style="page-break-inside:avoid;break-inside:avoid"> 
           <td style="border:1px solid #000; padding:6px; text-align:center;">${i+1}</td> 
           <td style="border:1px solid #000; padding:6px;">${r.nama}</td> 
           <td style="border:1px solid #000; padding:6px; text-align:center;font-weight:700;">${r.rombel||'-'}</td> 
-          <td style="border:1px solid #000; padding:6px; text-align:center;">${r.total}</td> 
+          <td style="border:1px solid #000; padding:6px; text-align:center;">${r.manual?'-':r.total}</td> 
           <td style="border:1px solid #000; padding:6px; text-align:center; font-weight:700;">${pgSc2}</td> 
           <td style="border:1px solid #000; padding:6px; text-align:center; font-weight:700;">${esSc2}</td> 
           <td style="border:1px solid #000; padding:6px; text-align:center; font-weight:700;">${r.score||0}</td> 
@@ -10933,12 +10935,108 @@ function renderSD(){
   try{h+=sertKartuHTML();}catch(_e){}
   if(done.length>0){
     h+=`<h3 style="font-size:1rem;margin:24px 0 12px"><i class="fas fa-history mr-2" style="color:var(--ac)"></i>Riwayat</h3><div class="grid gap-2">`;
-    done.sort((a,b)=>(b.timestamp||0)-(a.timestamp||0)).forEach(r=>{const d=new Date(r.timestamp);const mode=r.isSusulan?' · Susulan':(r.isRemedial?' · Remedial':'');h+=`<div class="cd" style="padding:12px 16px;display:flex;align-items:center;gap:12px"><div style="flex:1"><p style="font-weight:700">${r.mapel}${mode}</p><p style="font-size:.72rem;color:var(--mt)">${d.toLocaleDateString('id-ID',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})} · ${r.correct}/${r.total}</p></div><p style="font-weight:800;font-size:1.1rem;color:${r.essays&&r.essays.length>0?'var(--inf)':r.score>=70?'var(--ok)':'var(--er)'}">${r.essays&&r.essays.length>0?'?':r.score}</p></div>`;});
+    done.sort((a,b)=>(b.timestamp||0)-(a.timestamp||0)).forEach(r=>{const d=new Date(r.timestamp);const mode=r.isSusulan?' · Susulan':(r.isRemedial?' · Remedial':'');h+=`<div class="cd" style="padding:12px 16px;display:flex;align-items:center;gap:12px"><div style="flex:1"><p style="font-weight:700">${r.mapel}${mode}</p><p style="font-size:.72rem;color:var(--mt)">${d.toLocaleDateString('id-ID',{day:'numeric',month:'short',hour:'2-digit',minute:'2-digit'})} · ${r.manual?'Nilai ASAS':r.correct+'/'+r.total}</p></div><p style="font-weight:800;font-size:1.1rem;color:${r.essays&&r.essays.length>0?'var(--inf)':r.score>=70?'var(--ok)':'var(--er)'}">${r.essays&&r.essays.length>0?'?':r.score}</p></div>`;});
     h+=`</div>`;
   }
   $('sdL').innerHTML=h;
   refreshSDCountdowns();
   sdCountdownTimer=setInterval(refreshSDCountdowns,1000);
+}
+
+/* ===== INPUT NILAI AKHIR MANUAL (siswa yang ujian pakai kertas, Kelas 1-3) =====
+   Disimpan sebagai dokumen hasil terpisah bertanda manual:true. Hasil ujian digital tidak pernah diubah. */
+const MANUAL_MAPEL_12=['PAI','Pendidikan Pancasila','Bahasa Indonesia','Matematika','PJOK','Seni Budaya','Basa Sunda'];
+const MANUAL_MAPEL_3=['PAI','Pendidikan Pancasila','Bahasa Indonesia','Matematika','IPAS','PJOK','Seni Budaya','Bahasa Inggris','Basa Sunda'];
+/* Hasil digital selalu didahulukan daripada nilai manual pada mapel yang sama. */
+function hasilLebihUtama(r,prev,waktu){
+  if(!prev)return true;
+  if(!!r.manual!==!!prev.manual)return !r.manual;
+  return waktu(r)>=waktu(prev);
+}
+function bukaInputNilaiManual(kelas,rombel){
+  if(D.isPusat)return tt('Fitur ini khusus Admin Sekolah.','er');
+  D.nmFilter={kelas:String(kelas||''),rombel:String(rombel||'')};
+  renderInputNilaiManual($('aC'));
+  (async()=>{
+    try{
+      const snap=await rR(D.sch.npsn).get();
+      D.rs=filterDisplayResults(snap.docs.map(d=>{const v=d.data();return {id:d.id,...v,mapel:canonicalMapel(v.mapel)};}));
+      /* Jangan menimpa angka yang sudah mulai diketik. */
+      if(document.getElementById('nmForm')&&![...document.querySelectorAll('.nm-in')].some(x=>x.value!==x.defaultValue))renderInputNilaiManual($('aC'));
+    }catch(e){console.warn('[NILAI MANUAL] Gagal menyegarkan hasil:',e);}
+  })();
+}
+function tutupInputNilaiManual(){D._nmAktif=false;renderHasil($('aC'));}
+function nmGantiFilter(kelas,rombel){
+  if([...document.querySelectorAll('.nm-in')].some(x=>x.value!==x.defaultValue)&&!confirm('Ada nilai yang belum disimpan. Tetap pindah?'))return renderInputNilaiManualUlangPilihan();
+  D.nmFilter={kelas,rombel};renderInputNilaiManual($('aC'));
+}
+function renderInputNilaiManualUlangPilihan(){const f=D.nmFilter||{};if($('nmKelas'))$('nmKelas').value=f.kelas;if($('nmRombel'))$('nmRombel').value=f.rombel;}
+function renderInputNilaiManual(c){
+  D._nmAktif=true;
+  const f=D.nmFilter||(D.nmFilter={kelas:'',rombel:''});
+  const ss=(D.ss||[]).filter(s=>['1','2','3'].includes(String(s.kelas)));
+  const kOpts=[...new Set(ss.map(s=>String(s.kelas)))].sort();
+  const rOpts=f.kelas?[...new Set(ss.filter(s=>String(s.kelas)===f.kelas).map(s=>String(s.rombel||'-')))].sort():[];
+  let h=`<div class="asu" id="nmForm"><div class="flex items-center justify-between flex-wrap gap-3 mb-4"><div><h2 style="font-size:1.5rem;margin-bottom:4px"><i class="fas fa-keyboard mr-2" style="color:var(--ac)"></i>Input Nilai ASAS (Kertas)</h2><p style="font-size:.82rem;color:var(--mt);margin:0">Isi nilai akhirnya saja (0&ndash;100), lalu klik <b>Simpan Nilai</b>.</p></div><button class="bt bt3 bts" onclick="tutupInputNilaiManual()"><i class="fas fa-arrow-left"></i> Kembali ke Hasil Ujian</button></div>
+    <div class="cd mb-4" style="padding:16px 20px"><div class="flex gap-3 flex-wrap">
+    <div style="min-width:170px"><label class="block mb-1 font-bold" style="font-size:.82rem">Kelas</label><select id="nmKelas" class="ip" onchange="nmGantiFilter(this.value,'')"><option value="">-- Pilih Kelas --</option>${kOpts.map(k=>`<option value="${escHasil(k)}" ${f.kelas===k?'selected':''}>Kelas ${escHasil(k)}</option>`).join('')}</select></div>
+    <div style="min-width:170px"><label class="block mb-1 font-bold" style="font-size:.82rem">Rombel</label><select id="nmRombel" class="ip" ${f.kelas?'':'disabled'} onchange="nmGantiFilter(D.nmFilter.kelas,this.value)"><option value="">-- Pilih Rombel --</option>${rOpts.map(r=>`<option value="${escHasil(r)}" ${f.rombel===r?'selected':''}>Rombel ${escHasil(r)}</option>`).join('')}</select></div></div></div>`;
+  if(!f.kelas||!f.rombel){c.innerHTML=h+`<div class="cd" style="padding:36px;text-align:center;color:var(--mt)">Pilih Kelas (1, 2, atau 3) dan Rombel.</div></div>`;return;}
+  const mapel=f.kelas==='3'?MANUAL_MAPEL_3:MANUAL_MAPEL_12;
+  const siswa=ss.filter(s=>String(s.kelas)===f.kelas&&String(s.rombel||'-')===f.rombel&&String(s.nis||s.nisn||'').trim()).sort((a,b)=>String(a.nama).localeCompare(String(b.nama),'id'));
+  const th='padding:8px 6px;border-bottom:2px solid var(--bd);text-align:center',td='padding:6px;border-bottom:1px solid var(--bd);text-align:center';
+  h+=`<div class="cd" style="padding:18px">${f.kelas==='3'?'<p style="font-size:.78rem;color:var(--mt);margin:0 0 10px">Mapel yang sudah dikerjakan secara digital tampil terkunci. Isi hanya mapel yang dikerjakan di kertas.</p>':''}<div style="overflow-x:auto"><table style="width:100%;border-collapse:collapse;font-size:.8rem"><thead><tr style="background:var(--bg)"><th style="${th}">No</th><th style="${th};text-align:left;min-width:160px">Nama Siswa</th>${mapel.map(m=>`<th style="${th}">${escHasil(gm(m).l)}</th>`).join('')}</tr></thead><tbody>`;
+  siswa.forEach((s,i)=>{
+    const key=String(s.nis||s.nisn).trim();
+    const own=(D.rs||[]).filter(r=>!r.isRemedial&&String(r.nis||r.nisn||'').trim()===key);
+    h+=`<tr><td style="${td}">${i+1}</td><td style="${td};text-align:left;font-weight:700">${escHasil(s.nama)}</td>`;
+    mapel.forEach(m=>{
+      const ada=own.filter(r=>canonicalMapel(r.mapel)===m);
+      const digital=ada.find(r=>!r.manual),man=ada.find(r=>r.manual);
+      const adaRem=man&&man.nilaiRemedial!==undefined&&man.nilaiRemedial!==null&&man.nilaiRemedial!=='';
+      if(digital){
+        h+=`<td style="${td}"><b>${sertPending(digital)?'?':formatNilaiCetakSemua(nilaiAkhirDenganRemedial(digital))}</b><div style="font-size:.65rem;color:var(--ok)"><i class="fas fa-lock"></i> ${sertPending(digital)?'perlu koreksi':'digital'}</div></td>`;
+      }else if(adaRem){
+        h+=`<td style="${td}"><b>${formatNilaiCetakSemua(nilaiAkhirDenganRemedial(man))}</b><div style="font-size:.65rem;color:var(--mt)">remedial</div></td>`;
+      }else{
+        const v=man?String(man.score):'';
+        h+=`<td style="${td}"><input class="ip nm-in" inputmode="decimal" autocomplete="off" style="width:64px;text-align:center;padding:6px" data-nis="${escHasil(key)}" data-mapel="${escHasil(m)}" value="${escHasil(v)}"></td>`;
+      }
+    });
+    h+=`</tr>`;
+  });
+  h+=`</tbody></table></div><div style="text-align:right;margin-top:14px"><button class="bt bt1" onclick="simpanNilaiManual()"><i class="fas fa-save"></i> Simpan Nilai</button></div></div></div>`;
+  c.innerHTML=h;
+}
+async function simpanNilaiManual(){
+  if(D.isPusat)return tt('Fitur ini khusus Admin Sekolah.','er');
+  const npsn=D.sch.npsn,simpan=[],hapus=[];
+  for(const el of document.querySelectorAll('.nm-in')){
+    el.style.borderColor='';
+    if(el.value===el.defaultValue)continue;
+    const nis=el.dataset.nis,mapel=el.dataset.mapel,teks=el.value.trim().replace(',','.');
+    const s=(D.ss||[]).find(x=>String(x.nis||x.nisn||'').trim()===nis&&String(x.kelas)===D.nmFilter.kelas);
+    if(!s)continue;
+    const lama=(D.rs||[]).filter(r=>r.manual&&String(r.nis||'').trim()===nis&&canonicalMapel(r.mapel)===mapel);
+    const id=('manual_'+nis+'_'+mapel).replace(/[^a-z0-9_-]/gi,'_');
+    if(teks===''){lama.forEach(r=>hapus.push(r.id));continue;}
+    const n=Number(teks);
+    if(!/^\d+(\.\d+)?$/.test(teks)||n>100){el.style.borderColor='var(--er)';el.focus();return tt('Nilai harus angka 0 sampai 100.','er');}
+    simpan.push({id:lama[0]?lama[0].id:id,nis:s.nis||s.nisn,nama:s.nama,kelas:s.kelas,rombel:s.rombel||'-',foto:'',mapel,score:n,autoScore:0,correct:0,total:0,essays:[],pg:[],manual:true,attemptType:'manual',isRemedial:false,timestamp:Date.now(),updatedAt:Date.now()});
+  }
+  if(!simpan.length&&!hapus.length)return tt('Belum ada nilai yang diubah.','in');
+  if(hapus.length&&!confirm(hapus.length+' nilai yang dikosongkan akan dihapus. Lanjutkan?'))return;
+  ld('Menyimpan nilai...');
+  try{
+    const b=db.batch();
+    simpan.forEach(r=>b.set(rR(npsn).doc(r.id),r));
+    hapus.forEach(id=>b.delete(rR(npsn).doc(id)));
+    await withTimeout(b.commit(),30000,'Penyimpanan terlalu lama. Periksa koneksi lalu coba lagi.');
+    const diganti=new Set([...simpan.map(r=>r.id),...hapus]);
+    D.rs=(D.rs||[]).filter(r=>!diganti.has(r.id)).concat(simpan);
+    hd();renderInputNilaiManual($('aC'));tt(simpan.length+' nilai disimpan'+(hapus.length?', '+hapus.length+' dihapus':'')+'.');
+  }catch(e){hd();tt('Gagal menyimpan: '+(e.message||e),'er');}
 }
 
 /* ===== SERTIFIKAT APRESIASI ASAS DIGITAL =====
@@ -10958,19 +11056,20 @@ function sertHitungSiswa(stu,results,exams){
   const byMapel=new Map();
   own.forEach(r=>{
     const m=canonicalMapel(r.mapel)||'Tanpa Mapel';
-    const t=Number(r.updatedAt||r.submittedAt||r.createdAt||r.timestamp||0);
-    const prev=byMapel.get(m);
-    if(!prev||t>=Number(prev.updatedAt||prev.submittedAt||prev.createdAt||prev.timestamp||0))byMapel.set(m,r);
+    if(hasilLebihUtama(r,byMapel.get(m),x=>Number(x.updatedAt||x.submittedAt||x.createdAt||x.timestamp||0)))byMapel.set(m,r);
   });
   const rows=[...byMapel.entries()].sort((a,b)=>a[0].localeCompare(b[0],'id')).map(([m,r])=>({mapel:m,nilai:nilaiAkhirDenganRemedial(r),r}));
   const pending=rows.filter(x=>sertPending(x.r)).length;
-  const wajib=[...new Set((exams||[]).filter(e=>e&&!e.isRemedial&&!e.isSusulan&&!isSimulasiExam(e)).map(e=>canonicalMapel(e.mapel)))].filter(Boolean);
+  let wajib=[...new Set((exams||[]).filter(e=>e&&!e.isRemedial&&!e.isSusulan&&!isSimulasiExam(e)).map(e=>canonicalMapel(e.mapel)))].filter(Boolean);
+  /* Kelas 1-2 ujian kertas: wajib lengkap 7 mapel. Aturan siswa digital tidak berubah. */
+  const kertas=own.find(r=>r.manual);
+  if(kertas&&['1','2'].includes(String(kertas.kelas)))wajib=MANUAL_MAPEL_12;
   const belum=wajib.filter(m=>!byMapel.has(m));
   const nilaiList=rows.map(x=>x.nilai).filter(Number.isFinite);
   const rata=nilaiList.length?Math.round(nilaiList.reduce((a,b)=>a+b,0)/nilaiList.length*10)/10:0;
   let ok=true,alasan='';
   if(!rows.length){ok=false;alasan='Belum ada ujian yang diselesaikan.';}
-  else if(belum.length){ok=false;alasan='Masih ada ujian yang belum dikerjakan: '+belum.join(', ')+'.';}
+  else if(belum.length){ok=false;alasan=(kertas?'Nilai belum lengkap: ':'Masih ada ujian yang belum dikerjakan: ')+belum.join(', ')+'.';}
   else if(pending){ok=false;alasan=pending+' mata pelajaran masih menunggu koreksi uraian oleh guru.';}
   return {ok,alasan,rows,rata,pending,belum,selesai:rows.length,wajib:wajib.length};
 }
@@ -10978,6 +11077,7 @@ function sertHitungSiswa(stu,results,exams){
 function sertHTMLSiswa(info){
   const {nama,nis,kelas,rombel,sekolah,rows,rata,idx}=info;
   const sn=escHasil(String(sekolah.nama||'SEKOLAH').toUpperCase());
+  const kertas=rows.some(x=>x.r&&x.r.manual);
   const kota=escHasil(sekolah.kota||'Majalengka');
   const tgl=sertTanggalPanjang();
   const ta=sertTahunAjaran();
@@ -10999,11 +11099,11 @@ function sertHTMLSiswa(info){
       <div style="font-size:${fzNama}pt;font-weight:900;line-height:1.3;white-space:nowrap;margin-top:1mm;color:#9b1c1c">${escHasil(namaUp)}</div>
       <div style="width:170mm;height:1mm;background:#c9a227;margin:2mm auto 0"></div>
       <div style="font-size:12.5pt;font-weight:700;margin-top:2.5mm">NIS/NISN ${escHasil(nis)} &nbsp;•&nbsp; Kelas ${escHasil(kelas)} Rombel ${escHasil(rombel)}</div>
-      <div style="font-size:13pt;line-height:1.6;margin-top:3mm;color:#1f2937">atas semangat, kejujuran, dan kesungguhannya dalam mengikuti<br><b style="font-size:15.5pt;color:#14315c">Asesmen Sumatif Akhir Semester (ASAS) Digital</b><br>Semester ${sertSemester()} Tahun Pelajaran ${ta}</div>
+      <div style="font-size:13pt;line-height:1.6;margin-top:3mm;color:#1f2937">atas semangat, kejujuran, dan kesungguhannya dalam mengikuti<br><b style="font-size:15.5pt;color:#14315c">Asesmen Sumatif Akhir Semester (ASAS)${kertas?'':' Digital'}</b><br>Semester ${sertSemester()} Tahun Pelajaran ${ta}</div>
     </div>
     <div style="position:absolute;left:30mm;right:30mm;bottom:18mm;display:flex;justify-content:space-between;align-items:flex-end;font-size:12pt">
       ${ttd('Mengetahui,','Wali / Guru Kelas',guruTtd,guruNama?`<b>${escHasil(guruNama)}</b>`:'(..............................)')}
-      <div style="width:30mm;height:30mm;border-radius:50%;background:#c9a227;border:1.5mm solid #f3d77a;box-sizing:border-box;color:#fff;text-align:center;padding-top:3mm"><div style="font-size:22pt;line-height:1.1">★</div><div style="font-size:8pt;font-weight:900">ASAS<br>DIGITAL</div></div>
+      <div style="width:30mm;height:30mm;border-radius:50%;background:#c9a227;border:1.5mm solid #f3d77a;box-sizing:border-box;color:#fff;text-align:center;padding-top:3mm"><div style="font-size:22pt;line-height:1.1">★</div><div style="font-size:8pt;font-weight:900">ASAS${kertas?'':'<br>DIGITAL'}</div></div>
       ${ttd(`${kota}, ${tgl}`,'Kepala Sekolah',sekolah.ttdKs,sekolah.namaKs?`<b>${escHasil(sekolah.namaKs)}</b>${sekolah.nipKs?`<div style="font-size:9pt">NIP. ${escHasil(sekolah.nipKs)}</div>`:''}`:'(..............................)')}
     </div>
     <div style="position:absolute;left:0;right:0;bottom:11mm;text-align:center;font-size:7.5pt;color:#64748b">No. ${noSert}</div>
@@ -11016,7 +11116,7 @@ function sertHTMLSiswa(info){
     <div style="position:absolute;left:30mm;right:30mm;top:14mm;text-align:center">
       <div style="font-size:13pt;font-weight:700">${sn}</div>
       <div style="font-size:26pt;font-weight:900;letter-spacing:.12em;line-height:1.25">DAFTAR NILAI</div>
-      <div style="font-size:11.5pt;color:#a67c00;font-weight:700">ASESMEN SUMATIF AKHIR SEMESTER (ASAS) DIGITAL • TP ${ta}</div>
+      <div style="font-size:11.5pt;color:#a67c00;font-weight:700">ASESMEN SUMATIF AKHIR SEMESTER (ASAS)${kertas?'':' DIGITAL'} • TP ${ta}</div>
     </div>
     <div style="position:absolute;left:24mm;right:24mm;top:45mm">
       <div style="display:flex;justify-content:space-between;font-size:12pt;line-height:1.6;margin-bottom:3mm"><div><b>Nama</b> : ${escHasil(nama)}<br><b>Kelas / Rombel</b> : ${escHasil(kelas)} / ${escHasil(rombel)}</div><div><b>NIS/NISN</b> : ${escHasil(nis)}<br><b>Semester</b> : ${sertSemester()}</div></div>
@@ -11167,9 +11267,9 @@ function sertKartuHTML(){
   if(!st.rows.length&&!st.wajib)return '';
   const prog=st.wajib?`${Math.min(st.selesai,st.wajib)} dari ${st.wajib} ujian selesai`:`${st.selesai} ujian selesai`;
   if(st.ok){
-    return `<div class="cd" style="margin:0 0 20px;padding:18px 20px;background:linear-gradient(135deg,#FFFBEB,#FEF3C7);border:2px solid #C9A227"><div class="flex items-center justify-between flex-wrap gap-3"><div class="flex items-center gap-3"><div style="width:50px;height:50px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fde68a,#c9a227 65%,#8a6a10);color:#fff;display:flex;align-items:center;justify-content:center;font-size:1.5rem">★</div><div><p style="font-weight:900;margin:0;color:#7C5A00">Sertifikat Apresiasi ASAS Digital</p><p style="font-size:.76rem;color:#92400E;margin:2px 0 0">Selamat! Semua nilai sudah dikoreksi. Rata-rata: <b>${formatNilaiCetakSemua(st.rata)}</b></p></div></div><button class="bt bt2" onclick="sertUnduhSiswa(this)"><i class="fas fa-download"></i> Unduh Sertifikat</button></div></div>`;
+    return `<div class="cd" style="margin:0 0 20px;padding:18px 20px;background:linear-gradient(135deg,#FFFBEB,#FEF3C7);border:2px solid #C9A227"><div class="flex items-center justify-between flex-wrap gap-3"><div class="flex items-center gap-3"><div style="width:50px;height:50px;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fde68a,#c9a227 65%,#8a6a10);color:#fff;display:flex;align-items:center;justify-content:center;font-size:1.5rem">★</div><div><p style="font-weight:900;margin:0;color:#7C5A00">Sertifikat Apresiasi ASAS${st.rows.some(x=>x.r.manual)?'':' Digital'}</p><p style="font-size:.76rem;color:#92400E;margin:2px 0 0">Selamat! Semua nilai sudah dikoreksi. Rata-rata: <b>${formatNilaiCetakSemua(st.rata)}</b></p></div></div><button class="bt bt2" onclick="sertUnduhSiswa(this)"><i class="fas fa-download"></i> Unduh Sertifikat</button></div></div>`;
   }
-  return `<div class="cd" style="margin:0 0 20px;padding:16px 20px;border:2px dashed var(--bd);opacity:.92"><div class="flex items-center justify-between flex-wrap gap-3"><div class="flex items-center gap-3"><div style="width:50px;height:50px;border-radius:50%;background:#E5E7EB;color:#9CA3AF;display:flex;align-items:center;justify-content:center;font-size:1.3rem"><i class="fas fa-lock"></i></div><div><p style="font-weight:900;margin:0">Sertifikat Apresiasi ASAS Digital</p><p style="font-size:.76rem;color:var(--mt);margin:2px 0 0">${escHasil(st.alasan)}<br>${prog}. Sertifikat bisa diunduh setelah semua nilai selesai dikoreksi.</p></div></div><button class="bt bt3" disabled style="opacity:.5;cursor:not-allowed"><i class="fas fa-lock"></i> Belum Tersedia</button></div></div>`;
+  return `<div class="cd" style="margin:0 0 20px;padding:16px 20px;border:2px dashed var(--bd);opacity:.92"><div class="flex items-center justify-between flex-wrap gap-3"><div class="flex items-center gap-3"><div style="width:50px;height:50px;border-radius:50%;background:#E5E7EB;color:#9CA3AF;display:flex;align-items:center;justify-content:center;font-size:1.3rem"><i class="fas fa-lock"></i></div><div><p style="font-weight:900;margin:0">Sertifikat Apresiasi ASAS${st.rows.some(x=>x.r.manual)?'':' Digital'}</p><p style="font-size:.76rem;color:var(--mt);margin:2px 0 0">${escHasil(st.alasan)}<br>${prog}. Sertifikat bisa diunduh setelah semua nilai selesai dikoreksi.</p></div></div><button class="bt bt3" disabled style="opacity:.5;cursor:not-allowed"><i class="fas fa-lock"></i> Belum Tersedia</button></div></div>`;
 }
 async function sertUnduhSiswa(btn){
   try{
