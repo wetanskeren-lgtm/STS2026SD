@@ -10982,51 +10982,49 @@ function sertHTMLSiswa(info){
   const _gk=((sekolah.guruMap||{})[String(kelas)+'|'+String(rombel)]||{});const guruNama=_gk.nama||'';const guruTtd=_gk.ttd||'';
   const noSert='ASAS/'+ta.replace('/','-')+'/'+escHasil(sekolah.npsn||'')+'/'+escHasil(nis);
   const fS="font-family:'Playfair Display',Georgia,'Times New Roman',serif";
-  const bingkai=`
-    <div style="position:absolute;inset:5mm;border:2.4mm solid #1e3a5f;border-radius:3mm"></div>
-    <div style="position:absolute;inset:9.5mm;border:.7mm solid #c9a227;border-radius:1.5mm"></div>
-    <div style="position:absolute;inset:11.5mm;border:.3mm solid #1e3a5f"></div>
-    ${['top:13mm;left:13mm','top:13mm;right:13mm','bottom:13mm;left:13mm','bottom:13mm;right:13mm'].map(p=>`<div style="position:absolute;${p};width:6mm;height:6mm;background:#c9a227;transform:rotate(45deg) scale(.55)"></div>`).join('')}`;
-  const depan=`<div class="sert-page" style="position:relative;width:297mm;height:209mm;overflow:hidden;box-sizing:border-box;background:radial-gradient(circle at 50% 45%,#ffffff 0%,#fff9e8 75%,#f7ecc9 100%);color:#1e3a5f;${fS}"><div style="position:absolute;inset:12mm;background-image:radial-gradient(rgba(201,162,39,.22) 1.1px,transparent 1.3px);background-size:5mm 5mm"></div>
-    ${bingkai}
-    <div style="position:absolute;left:0;right:0;top:19mm;text-align:center">
-      <div style="font-size:11pt;letter-spacing:.35em;color:#c9a227"><span style="color:#ef4444">●</span> <span style="color:#3b82f6">●</span> ✦ <span style="color:#22c55e">●</span> <span style="color:#f59e0b">●</span></div>
-      <div style="font-size:10.5pt;font-weight:700;letter-spacing:.12em;margin-top:1.5mm">${sn}</div>
-      <div style="font-size:35pt;font-weight:900;letter-spacing:.2em;margin-top:3mm;line-height:1.05">SERTIFIKAT</div>
-      <div style="display:inline-block;margin-top:2mm;padding:1.2mm 14mm 1.2mm 15mm;border-radius:6mm;background:linear-gradient(90deg,#7c5a00,#c9a227 50%,#7c5a00);color:#fff;font-size:15pt;font-weight:700;letter-spacing:.55em;box-shadow:0 .6mm 0 #5a4100">APRESIASI</div>
+  const svg=`<svg xmlns="http://www.w3.org/2000/svg" width="1188" height="836" viewBox="0 0 297 209"><rect x="5" y="5" width="287" height="199" fill="none" stroke="#14315c" stroke-width="2.5"/><rect x="9" y="9" width="279" height="191" fill="none" stroke="#c9a227" stroke-width=".8"/>${['','translate(297 0) scale(-1 1)','translate(0 209) scale(1 -1)','translate(297 209) scale(-1 -1)'].map(t=>`<g transform="${t}"><path d="M4 4H42L4 33Z" fill="#14315c"/><path d="M42 4H49L4 38V33Z" fill="#d4a72c"/><path d="M49 4H52L4 40V38Z" fill="#c0392b"/></g>`).join('')}</svg>`;
+  const bingkai=`<img src="data:image/svg+xml;charset=utf-8,${encodeURIComponent(svg)}" style="position:absolute;left:0;top:0;width:297mm;height:209mm;max-width:none">`;
+  const halaman=`position:relative;width:297mm;height:209mm;overflow:hidden;box-sizing:border-box;background:#fffdf5;color:#14315c;${fS}`;
+  const namaUp=String(nama||'').toUpperCase();
+  const fzNama=Math.min(36,Math.floor(800/Math.max(namaUp.length,1)));
+  const ttd=(atas,jabatan,gambar,isi)=>`<div style="width:78mm;text-align:center"><div style="white-space:nowrap">${atas}</div><b>${jabatan}</b><div style="height:17mm;display:flex;align-items:center;justify-content:center">${gambar?`<img src="${gambar}" style="max-height:17mm;max-width:60mm;object-fit:contain">`:''}</div><div style="border-top:.4mm solid #14315c;padding-top:1.5mm">${isi}</div></div>`;
+  const depan=`<div class="sert-page" style="${halaman}">${bingkai}
+    <div style="position:absolute;left:30mm;right:30mm;top:17mm;text-align:center">
+      <div style="font-size:15pt;font-weight:700;letter-spacing:.08em">${sn}</div>
+      <div style="font-size:44pt;font-weight:900;letter-spacing:.14em;line-height:1.15;margin-top:2mm">SERTIFIKAT</div>
+      <div style="font-size:17pt;font-weight:700;letter-spacing:.4em;color:#a67c00">★ APRESIASI ★</div>
+      <div style="font-size:13pt;margin-top:5mm;color:#334155">Dengan bangga diberikan kepada:</div>
+      <div style="font-size:${fzNama}pt;font-weight:900;line-height:1.3;white-space:nowrap;margin-top:1mm;color:#9b1c1c">${escHasil(namaUp)}</div>
+      <div style="width:170mm;height:1mm;background:#c9a227;margin:2mm auto 0"></div>
+      <div style="font-size:12.5pt;font-weight:700;margin-top:2.5mm">NIS/NISN ${escHasil(nis)} &nbsp;•&nbsp; Kelas ${escHasil(kelas)} Rombel ${escHasil(rombel)}</div>
+      <div style="font-size:13pt;line-height:1.6;margin-top:3mm;color:#1f2937">atas semangat, kejujuran, dan kesungguhannya dalam mengikuti<br><b style="font-size:15.5pt;color:#14315c">Asesmen Sumatif Akhir Semester (ASAS) Digital</b><br>Semester ${sertSemester()} Tahun Pelajaran ${ta}</div>
     </div>
-    <div style="position:absolute;left:25mm;right:25mm;top:76mm;text-align:center">
-      <div style="font-size:11pt;font-style:italic;color:#475569">Dengan bangga diberikan kepada:</div>
-      <div style="font-family:'Great Vibes','Brush Script MT','Segoe Script',cursive;font-size:40pt;line-height:1.25;color:#1e3a5f;margin-top:2mm;padding:0 6mm 1mm;border-bottom:.6mm solid #c9a227;display:inline-block;min-width:150mm">${escHasil(nama)}</div>
-      <div style="font-size:10pt;color:#475569;margin-top:2mm">NIS/NISN ${escHasil(nis)} &nbsp;•&nbsp; Kelas ${escHasil(kelas)} Rombel ${escHasil(rombel)}</div>
-      <div style="font-size:11.5pt;line-height:1.65;margin-top:5mm;color:#1f2937">atas semangat, kejujuran, dan kesungguhannya dalam melaksanakan kegiatan<br><b style="font-size:13pt;color:#1e3a5f">Asesmen Sumatif Akhir Semester (ASAS) Secara Digital</b><br>Semester ${sertSemester()} Tahun Pelajaran ${ta}.<br><span style="font-style:italic;color:#475569">Teruslah belajar, berprestasi, dan menjadi kebanggaan keluarga, sekolah, dan bangsa.</span></div>
+    <div style="position:absolute;left:30mm;right:30mm;bottom:18mm;display:flex;justify-content:space-between;align-items:flex-end;font-size:12pt">
+      ${ttd('Mengetahui,','Wali / Guru Kelas',guruTtd,guruNama?`<b>${escHasil(guruNama)}</b>`:'(..............................)')}
+      <div style="width:30mm;height:30mm;border-radius:50%;background:#c9a227;border:1.5mm solid #f3d77a;box-sizing:border-box;color:#fff;text-align:center;padding-top:3mm"><div style="font-size:22pt;line-height:1.1">★</div><div style="font-size:8pt;font-weight:900">ASAS<br>DIGITAL</div></div>
+      ${ttd(`${kota}, ${tgl}`,'Kepala Sekolah',sekolah.ttdKs,sekolah.namaKs?`<b>${escHasil(sekolah.namaKs)}</b>${sekolah.nipKs?`<div style="font-size:9pt">NIP. ${escHasil(sekolah.nipKs)}</div>`:''}`:'(..............................)')}
     </div>
-    <div style="position:absolute;left:24mm;right:24mm;bottom:17mm;display:flex;justify-content:space-between;align-items:flex-start;font-size:10pt">
-      <div style="width:70mm;text-align:center"><div>Mengetahui,</div><b>Wali / Guru Kelas</b><div style="height:15mm;display:flex;align-items:center;justify-content:center">${guruTtd?`<img src="${guruTtd}" style="max-height:15mm;max-width:55mm;object-fit:contain">`:''}</div><div style="border-top:.3mm solid #1e3a5f;padding-top:1mm">${guruNama?`<b>${escHasil(guruNama)}</b>`:'(..............................)'}</div></div>
-      <div style="position:relative;width:30mm;height:30mm;margin-top:1mm"><div style="position:absolute;left:6mm;top:25mm;width:6mm;height:6.5mm;background:#c0392b;transform:rotate(12deg)"></div><div style="position:absolute;left:18mm;top:25mm;width:6mm;height:6.5mm;background:#a93226;transform:rotate(-12deg)"></div><div style="position:relative;width:30mm;height:30mm;border-radius:50%;background:radial-gradient(circle at 35% 30%,#fde68a,#c9a227 60%,#8a6a10);box-shadow:0 0 0 1.2mm #fff,0 0 0 1.8mm #c9a227;display:flex;flex-direction:column;align-items:center;justify-content:center;color:#fff;text-align:center"><div style="font-size:20pt;line-height:1">★</div><div style="font-size:6.5pt;font-weight:800;letter-spacing:.12em;margin-top:1mm">APRESIASI</div><div style="font-size:6pt;letter-spacing:.1em">ASAS DIGITAL</div></div></div>
-      <div style="width:70mm;text-align:center"><div>${kota}, ${tgl}</div><b>Kepala Sekolah</b><div style="height:15mm;display:flex;align-items:center;justify-content:center">${sekolah.ttdKs?`<img src="${sekolah.ttdKs}" style="max-height:15mm;max-width:55mm;object-fit:contain">`:''}</div><div style="border-top:.3mm solid #1e3a5f;padding-top:1mm">${sekolah.namaKs?`<b>${escHasil(sekolah.namaKs)}</b>${sekolah.nipKs?`<div style="font-size:8pt">NIP. ${escHasil(sekolah.nipKs)}</div>`:''}`:'(..............................)'}</div></div>
-    </div>
-    <div style="position:absolute;left:0;right:0;bottom:12.8mm;text-align:center;font-size:6.5pt;color:#94a3b8;letter-spacing:.06em">No. ${noSert}</div>
+    <div style="position:absolute;left:0;right:0;bottom:11mm;text-align:center;font-size:7.5pt;color:#64748b">No. ${noSert}</div>
   </div>`;
-  const n=rows.length,pad=n>10?'1.6mm':'2.6mm',fz=n>10?'9.5pt':'10.5pt';
-  const baris=rows.map((x,i)=>`<tr style="background:${i%2?'#f8fafc':'#fff'}"><td style="border:.25mm solid #cbd5e1;padding:${pad};text-align:center">${i+1}</td><td style="border:.25mm solid #cbd5e1;padding:${pad} 4mm;font-weight:700">${escHasil(x.mapel)}</td><td style="border:.25mm solid #cbd5e1;padding:${pad};text-align:center;font-weight:900;font-size:12pt">${formatNilaiCetakSemua(x.nilai)}</td><td style="border:.25mm solid #cbd5e1;padding:${pad};text-align:center">${sertPredikat(x.nilai)}</td></tr>`).join('');
-  const belakang=`<div class="sert-page" style="position:relative;width:297mm;height:209mm;overflow:hidden;box-sizing:border-box;background:#fffdf7;color:#1e3a5f;${fS};page-break-before:always">
-    ${bingkai}
-    <div style="position:absolute;left:24mm;right:24mm;top:17mm;text-align:center">
-      <div style="font-size:10pt;font-weight:700;letter-spacing:.12em">${sn}</div>
-      <div style="font-size:19pt;font-weight:900;letter-spacing:.14em;margin-top:1.5mm">DAFTAR NILAI</div>
-      <div style="font-size:10pt;color:#b8860b;font-weight:700;letter-spacing:.1em">ASESMEN SUMATIF AKHIR SEMESTER (ASAS) DIGITAL • TP ${ta}</div>
+  const tinggi=118/(rows.length+2), fz=Math.min(15,tinggi*1.5).toFixed(1)+'pt';
+  const sel=`border:.3mm solid #94a3b8;height:${tinggi.toFixed(2)}mm;padding:0 4mm;vertical-align:middle;text-align:center`;
+  const baris=rows.map((x,i)=>`<tr style="background:${i%2?'#eef3fa':'#fff'}"><td style="${sel}">${i+1}</td><td style="${sel};text-align:left;font-weight:700">${escHasil(x.mapel)}</td><td style="${sel};font-weight:900">${formatNilaiCetakSemua(x.nilai)}</td><td style="${sel}">${sertPredikat(x.nilai)}</td></tr>`).join('');
+  const kepala=`${sel};background:#14315c;color:#fff`;
+  const belakang=`<div class="sert-page" style="${halaman}">${bingkai}
+    <div style="position:absolute;left:30mm;right:30mm;top:14mm;text-align:center">
+      <div style="font-size:13pt;font-weight:700">${sn}</div>
+      <div style="font-size:26pt;font-weight:900;letter-spacing:.12em;line-height:1.25">DAFTAR NILAI</div>
+      <div style="font-size:11.5pt;color:#a67c00;font-weight:700">ASESMEN SUMATIF AKHIR SEMESTER (ASAS) DIGITAL • TP ${ta}</div>
     </div>
-    <div style="position:absolute;left:30mm;right:30mm;top:47mm;font-size:${fz}">
-      <table style="width:100%;border-collapse:collapse;margin-bottom:3mm"><tr><td style="width:50%;padding:.6mm 0"><b>Nama</b> : ${escHasil(nama)}</td><td style="padding:.6mm 0"><b>NIS/NISN</b> : ${escHasil(nis)}</td></tr><tr><td style="padding:.6mm 0"><b>Kelas / Rombel</b> : ${escHasil(kelas)} / ${escHasil(rombel)}</td><td style="padding:.6mm 0"><b>Semester</b> : ${sertSemester()}</td></tr></table>
-      <table style="width:100%;border-collapse:collapse;font-size:${fz}">
-        <thead><tr style="background:#1e3a5f;color:#fff"><th style="border:.25mm solid #1e3a5f;padding:2mm;width:12%">No</th><th style="border:.25mm solid #1e3a5f;padding:2mm;text-align:left">Mata Pelajaran</th><th style="border:.25mm solid #1e3a5f;padding:2mm;width:18%">Nilai</th><th style="border:.25mm solid #1e3a5f;padding:2mm;width:24%">Predikat</th></tr></thead>
-        <tbody>${baris}</tbody>
-        <tfoot><tr style="background:#fef3c7"><td colspan="2" style="border:.25mm solid #cbd5e1;padding:2.2mm 4mm;font-weight:900;text-align:right">RATA-RATA</td><td style="border:.25mm solid #cbd5e1;padding:2.2mm;text-align:center;font-weight:900;font-size:13pt">${formatNilaiCetakSemua(rata)}</td><td style="border:.25mm solid #cbd5e1;padding:2.2mm;text-align:center;font-weight:800">${sertPredikat(rata)}</td></tr></tfoot>
+    <div style="position:absolute;left:24mm;right:24mm;top:45mm">
+      <div style="display:flex;justify-content:space-between;font-size:12pt;line-height:1.6;margin-bottom:3mm"><div><b>Nama</b> : ${escHasil(nama)}<br><b>Kelas / Rombel</b> : ${escHasil(kelas)} / ${escHasil(rombel)}</div><div><b>NIS/NISN</b> : ${escHasil(nis)}<br><b>Semester</b> : ${sertSemester()}</div></div>
+      <table style="width:100%;border-collapse:collapse;font-size:${fz};line-height:1.2">
+        <thead><tr><th style="${kepala};width:10%">No</th><th style="${kepala};text-align:left">Mata Pelajaran</th><th style="${kepala};width:17%">Nilai</th><th style="${kepala};width:25%">Predikat</th></tr></thead>
+        <tbody>${baris}<tr style="background:#fde68a;font-weight:900"><td colspan="2" style="${sel};text-align:right">RATA-RATA</td><td style="${sel}">${formatNilaiCetakSemua(rata)}</td><td style="${sel}">${sertPredikat(rata)}</td></tr></tbody>
       </table>
-      <div style="margin-top:3mm;font-size:8pt;color:#64748b">Keterangan predikat: ≥ 90 Sangat Baik • 80–89 Baik • 70–79 Cukup • &lt; 70 Perlu Bimbingan. Nilai akhir sudah memuat hasil remedial (bila ada).</div>
+      <div style="margin-top:3mm;font-size:9pt;text-align:center;color:#475569">≥ 90 Sangat Baik • 80–89 Baik • 70–79 Cukup • &lt; 70 Perlu Bimbingan. Nilai sudah memuat remedial (bila ada).</div>
     </div>
-    <div style="position:absolute;left:0;right:0;bottom:13mm;text-align:center;font-size:6.5pt;color:#94a3b8;letter-spacing:.06em">No. ${noSert} • Dokumen ini dihasilkan otomatis dari Aplikasi Ujian Digital</div>
+    <div style="position:absolute;left:0;right:0;bottom:11mm;text-align:center;font-size:7.5pt;color:#64748b">No. ${noSert}</div>
   </div>`;
   return depan+belakang;
 }
@@ -11036,7 +11034,7 @@ async function sertBuatPdf(host,filename){
   const pages=[...host.querySelectorAll('.sert-page')];
   if(!pages.length)throw new Error('Tidak ada halaman sertifikat.');
   try{if(document.fonts){await Promise.race([Promise.all([document.fonts.load('40px "Great Vibes"'),document.fonts.load('700 20px "Playfair Display"')]),new Promise(r=>setTimeout(r,4000))]);await document.fonts.ready;}}catch(_e){}
-  const opt={margin:0,image:{type:'jpeg',quality:.95},html2canvas:{scale:2,useCORS:true,backgroundColor:'#ffffff',scrollX:0,scrollY:0},jsPDF:{unit:'mm',format:'a4',orientation:'landscape'}};
+  const opt={margin:0,pagebreak:{mode:[]},image:{type:'jpeg',quality:.95},html2canvas:{scale:2,useCORS:true,backgroundColor:'#ffffff',scrollX:0,scrollY:0},jsPDF:{unit:'mm',format:'a4',orientation:'landscape'}};
   const pdf=await html2pdf().set(opt).from(pages[0]).toPdf().get('pdf');
   for(let i=1;i<pages.length;i++){
     const canvas=await html2pdf().set(opt).from(pages[i]).toCanvas().get('canvas');
