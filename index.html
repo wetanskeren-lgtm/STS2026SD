@@ -169,27 +169,42 @@ function sasRtdbFirestore(baseFn){
 }
 const sasDbReal=sasRtdbFirestore(function(){return sasFirebaseConfig.databaseURL;});
 /* ================= PILIHAN SERVER ADMIN: STS Semester 1 (server lama) / SAS Semester 1 (server baru) =================
-   Dipilih saat login Admin Pusat / Admin Sekolah. STS Semester 1 = server lama (stscadangan2026), HANYA LIHAT
+   Dipilih saat login Admin Pusat / Admin Sekolah. STS Semester 1 = server lama (stscadangan2026), HANYA LIHAT (kecuali menyimpan KOREKSI nilai)
    agar nilai, soal, dan jawaban lama tidak hilang dan tidak berubah. SAS Semester 1 = server terbaru (normal). */
 let STS_MODE=false;
+let STS_KOREKSI_IZIN=null; /* izin tulis sementara mode STS: HANYA update dokumen hasil siswa yang sedang dikoreksi (diisi simpanKoreksi) */
 const SAS_NAMA_UJIAN='SUMATIF AKHIR SEMESTER 2026 SEMESTER I';
 function lblHasil(){return STS_MODE?'PTS':SAS_NAMA_UJIAN;}
 function lblSTS(){return STS_MODE?'STS':'Sumatif Akhir Semester 2026 Semester I';}
 let ADMIN_MODE_CHOICE=null;
 let _stsRoToastAt=0;
 function stsRoErr(){
-  const e=new Error('Mode STS Semester 1 hanya untuk melihat data (server lama tidak diubah). Masuk lewat SAS Semester 1 untuk mengedit.');
+  const e=new Error('Mode STS Semester 1 hanya untuk melihat data (server lama tidak diubah), kecuali menyimpan koreksi nilai. Masuk lewat SAS Semester 1 untuk mengedit.');
   e.code='sts-readonly';
   try{const n=Date.now();if(n-_stsRoToastAt>4000){_stsRoToastAt=n;tt(e.message,'er');}}catch(_e){}
   return e;
 }
 const STS_WRITE_OPS=new Set(['set','update','delete','add','commit','create']);
 const STS_CHAIN=new Set(['collection','doc','where','orderBy','limit','limitToLast','startAfter','startAt','endAt','endBefore','batch']);
-function stsReadOnly(o){
+/* Izin tulis sementara (mode STS): hanya `update` pada /schools/{npsn}/results/{id} milik siswa yang sedang dikoreksi. */
+function stsKoreksiBoleh(path){
+  const z=STS_KOREKSI_IZIN; if(!z)return false;
+  const m=/^\/schools\/([^\/]+)\/results\/([^\/]+)$/.exec(path||'');
+  return !!m&&m[1]===z.npsn&&z.ids.has(m[2]);
+}
+function stsReadOnly(o,path){
+  path=path||'';
   return new Proxy(o,{get(t,p){
     const v=t[p]; if(typeof v!=='function')return v;
-    if(STS_WRITE_OPS.has(p))return function(){const pr=Promise.reject(stsRoErr());pr.catch(function(){});return pr;};
-    return function(){const r=v.apply(t,arguments);return(STS_CHAIN.has(p)&&r&&typeof r==='object'&&typeof r.then!=='function')?stsReadOnly(r):r;};
+    if(STS_WRITE_OPS.has(p)){
+      if(p==='update'&&stsKoreksiBoleh(path))return function(){return v.apply(t,arguments);};
+      return function(){const pr=Promise.reject(stsRoErr());pr.catch(function(){});return pr;};
+    }
+    return function(){
+      const r=v.apply(t,arguments);
+      const np=(p==='collection'||p==='doc')?path+'/'+String(arguments[0]):path;
+      return(STS_CHAIN.has(p)&&r&&typeof r==='object'&&typeof r.then!=='function')?stsReadOnly(r,np):r;
+    };
   }});
 }
 let _stsDb=null;
@@ -2676,7 +2691,7 @@ service cloud.firestore {
 
     <div class="text-center mb-5"><div style="font-size:2.6rem;margin-bottom:6px"><i class="fas fa-user-shield" style="color:var(--pr)"></i></div><h2 style="font-size:1.35rem">Login Admin Pusat</h2><p style="font-size:.75rem;color:var(--mt)">(Buat & Sebarkan Soal ke Sekolah)</p></div>
 
-    <div class="mb-4"><label class="block mb-2 font-bold" style="font-size:.82rem">Pilih Server Dulu</label><div class="modeGrid"><button type="button" class="modeBtn" data-mode="sts" onclick="pickAdminMode('sts')"><span class="modeIc">&#128218;</span><b>STS Semester 1</b><small>Server lama &middot; nilai, soal &amp; jawaban lama (hanya lihat)</small></button><button type="button" class="modeBtn" data-mode="sas" onclick="pickAdminMode('sas')"><span class="modeIc">&#127381;</span><b>SAS Semester 1</b><small>Server terbaru &middot; data aktif</small></button></div></div>
+    <div class="mb-4"><label class="block mb-2 font-bold" style="font-size:.82rem">Pilih Server Dulu</label><div class="modeGrid"><button type="button" class="modeBtn" data-mode="sts" onclick="pickAdminMode('sts')"><span class="modeIc">&#128218;</span><b>STS Semester 1</b><small>Server lama &middot; nilai, soal &amp; jawaban lama (hanya lihat, koreksi dibuka)</small></button><button type="button" class="modeBtn" data-mode="sas" onclick="pickAdminMode('sas')"><span class="modeIc">&#127381;</span><b>SAS Semester 1</b><small>Server terbaru &middot; data aktif</small></button></div></div>
 
     <div class="mb-3"><label class="block mb-1 font-bold" style="font-size:.82rem">Username</label><input id="aPU" class="ip" placeholder="Username" onkeydown="if(event.key==='Enter')logP()"></div>
 
@@ -2702,7 +2717,7 @@ service cloud.firestore {
 
     <div class="text-center mb-5"><div style="font-size:2.6rem;margin-bottom:6px"><i class="fas fa-school" style="color:var(--ac)"></i></div><h2 style="font-size:1.35rem">Login Admin Sekolah</h2></div>
 
-    <div class="mb-4"><label class="block mb-2 font-bold" style="font-size:.82rem">Pilih Server Dulu</label><div class="modeGrid"><button type="button" class="modeBtn" data-mode="sts" onclick="pickAdminMode('sts')"><span class="modeIc">&#128218;</span><b>STS Semester 1</b><small>Server lama &middot; nilai, soal &amp; jawaban lama (hanya lihat)</small></button><button type="button" class="modeBtn" data-mode="sas" onclick="pickAdminMode('sas')"><span class="modeIc">&#127381;</span><b>SAS Semester 1</b><small>Server terbaru &middot; data aktif</small></button></div></div>
+    <div class="mb-4"><label class="block mb-2 font-bold" style="font-size:.82rem">Pilih Server Dulu</label><div class="modeGrid"><button type="button" class="modeBtn" data-mode="sts" onclick="pickAdminMode('sts')"><span class="modeIc">&#128218;</span><b>STS Semester 1</b><small>Server lama &middot; nilai, soal &amp; jawaban lama (hanya lihat, koreksi dibuka)</small></button><button type="button" class="modeBtn" data-mode="sas" onclick="pickAdminMode('sas')"><span class="modeIc">&#127381;</span><b>SAS Semester 1</b><small>Server terbaru &middot; data aktif</small></button></div></div>
 
     <div class="mb-3"><label class="block mb-1 font-bold" style="font-size:.82rem">NPSN</label><input id="aSN" class="ip" placeholder="NPSN" maxlength="8" oninput="this.value=this.value.replace(/[^0-9]/g,'')" onkeydown="if(event.key==='Enter')logA()"></div>
 
@@ -3147,7 +3162,7 @@ function setActiveServer(mode){
   try{localStorage.setItem('uts_active_server','cadangan');}catch(_e){}
   const badge=$('activeServerBadge');
   if(badge){
-    if(STS_MODE){badge.innerHTML='<i class="fas fa-box-archive"></i> STS Semester 1 (hanya lihat)';badge.style.background='rgba(245,158,11,.15)';badge.style.color='#b45309';}
+    if(STS_MODE){badge.innerHTML='<i class="fas fa-box-archive"></i> STS Semester 1 (lihat + koreksi)';badge.style.background='rgba(245,158,11,.15)';badge.style.color='#b45309';}
     else{badge.innerHTML='<i class="fas fa-shield-halved"></i> SAS Semester 1';badge.style.background='rgba(0,180,216,.12)';badge.style.color='var(--ac2)';}
   }
   document.querySelectorAll('[data-server-choice]').forEach(el=>{el.classList.toggle('active',el.dataset.serverChoice==='cadangan');});
@@ -3160,7 +3175,7 @@ function showModeBanner(){
   let el=document.getElementById('stsBanner');
   if(!STS_MODE){if(el)el.remove();return;}
   if(!el){el=document.createElement('div');el.id='stsBanner';document.body.appendChild(el);}
-  el.innerHTML='<i class="fas fa-box-archive"></i> STS SEMESTER 1 &middot; Server Lama &middot; HANYA LIHAT';
+  el.innerHTML='<i class="fas fa-box-archive"></i> STS SEMESTER 1 &middot; Server Lama &middot; HANYA LIHAT (kecuali koreksi)';
 }
 function applyAdminMode(){
   if(!ADMIN_MODE_CHOICE){tt('Pilih dulu: STS Semester 1 atau SAS Semester 1.','er');return false;}
@@ -10393,7 +10408,7 @@ async function koreksiEssay(rid, npsn, mode='normal'){
   }
   if(!D.isPusat){
     const changed=await sinkronKunciTerbaruKeHasil(r,npsn);
-    if(r._pusatSync&&!r._pusatSync.ok)tt('Kunci Pusat GAGAL dimuat: '+r._pusatSync.why,'er');
+    if(!STS_MODE&&r._pusatSync&&!r._pusatSync.ok)tt('Kunci Pusat GAGAL dimuat: '+r._pusatSync.why,'er');
     else if(r._pusatSync&&r._pusatSync.saveErr)tt('Kunci sudah sama dengan Pusat di layar, tapi GAGAL disimpan ke server: '+r._pusatSync.saveErr,'er');
     if(changed>0){
       renderHasil($('aC'));
@@ -10402,7 +10417,7 @@ async function koreksiEssay(rid, npsn, mode='normal'){
   }
   /* Kunci di menu Koreksi selalu sama dengan kunci Admin Pusat (tanpa override sekolah/siswa). */
   let sibHtml='';
-  if(!D.isPusat){
+  if(!D.isPusat&&!STS_MODE){
     try{
       const allP=await sasDbReal.collection('schools').doc('PUSAT').collection('exams').get();
       const mpK=canonicalMapel(r.mapel);
@@ -10648,6 +10663,16 @@ function kembalikanSemuaJawabanAsli(){
 }
 
 async function simpanKoreksi(rid,npsn,mode='normal'){
+  /* Mode STS (server lama, hanya lihat): gerbang tulis dibuka SEMENTARA, hanya untuk menyimpan koreksi hasil siswa ini. */
+  if(!STS_MODE)return simpanKoreksiInti(rid,npsn,mode);
+  const _r=(D.rs||[]).find(x=>x&&x.id===rid);
+  const _ids=new Set([String(rid)]);
+  if(_r&&_r._legacyRemedialId)_ids.add(String(_r._legacyRemedialId));
+  STS_KOREKSI_IZIN={npsn:String(npsn),ids:_ids};
+  try{return await simpanKoreksiInti(rid,npsn,mode);}
+  finally{STS_KOREKSI_IZIN=null;}
+}
+async function simpanKoreksiInti(rid,npsn,mode='normal'){
   if(D.isPusat)return tt('Admin Pusat tidak bisa menyimpan koreksi!','er');
   const r=D.rs.find(x=>x.id===rid);if(!r)return;
   if(mode==='remedial'){
@@ -10736,10 +10761,11 @@ async function simpanKoreksi(rid,npsn,mode='normal'){
   if(Array.isArray(r.pgAsli)) normalPatch.pgAsli=r.pgAsli;
 
   ld('Menyimpan...');
-  await Promise.allSettled([
+  const _wr=await Promise.allSettled([
     rR(npsn).doc(rid).update(normalPatch),
     dbMirrorNoop.collection('schools').doc(npsn).collection('results').doc(rid).update(normalPatch)
   ]);
+  if(STS_MODE&&_wr[0].status==='rejected'){hd();console.error('[KOREKSI STS] gagal simpan',_wr[0].reason);return tt('Koreksi GAGAL disimpan ke server STS: '+((_wr[0].reason&&(_wr[0].reason.code||_wr[0].reason.message))||'tidak diketahui'),'er');}
   hd();cMo();renderHasil($('aC'));tt('Koreksi ujian pertama disimpan! Nilai awal: '+finalScore+(hasRemedial?' · Nilai akhir tetap dihitung dari remedial.':''));
 }
 /* ===== DATA SISWA ===== */ 
