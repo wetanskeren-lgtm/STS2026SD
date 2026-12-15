@@ -11258,7 +11258,19 @@ function sertHitungSiswa(stu,results,exams){
   /* PAI & PJOK yang belum dikoreksi tidak menahan sertifikat dan tidak ditampilkan. */
   const bolehSusul=m=>m==='PAI'||m==='PJOK';
   const rows=[...byMapel.entries()].filter(([m,r])=>!(bolehSusul(m)&&sertPending(r))).sort((a,b)=>a[0].localeCompare(b[0],'id')).map(([m,r])=>({mapel:m,nilai:nilaiAkhirDenganRemedial(r),r}));
-  const pending=rows.filter(x=>sertPending(x.r)).length;
+  const gandaMap=new Map();
+  own.forEach(r=>{const m=canonicalMapel(r.mapel)||'Tanpa Mapel';if(!gandaMap.has(m))gandaMap.set(m,[]);gandaMap.get(m).push(r);});
+  const ganda=[...gandaMap.entries()].filter(([m,a])=>a.length>1).map(([m,a])=>({mapel:m,items:a,dipakai:byMapel.get(m)}));
+  const pendingRows=rows.filter(x=>sertPending(x.r));
+  const pending=pendingRows.length;
+  const pendingNama=pendingRows.map(x=>{
+    const es=Array.isArray(x.r.essays)?x.r.essays:[];
+    const utamaPending=statusHasilCetak(x.r)==='Menunggu Koreksi';
+    const dobel=own.filter(o=>(canonicalMapel(o.mapel)||'Tanpa Mapel')===x.mapel).length;
+    let t=x.mapel+(utamaPending?' (uraian ujian '+es.filter(e=>e&&e.graded===true).length+'/'+es.length+' sudah dikoreksi)':' (uraian remedial belum dikoreksi)');
+    if(dobel>1)t+=' [ada '+dobel+' data hasil untuk mapel ini]';
+    return t;
+  }).join('; ');
   let wajib=[...new Set((exams||[]).filter(e=>e&&!e.isRemedial&&!e.isSusulan&&!isSimulasiExam(e)).map(e=>canonicalMapel(e.mapel)))].filter(Boolean);
   /* Kelas 1-2 ujian kertas: wajib lengkap 7 mapel. Aturan siswa digital tidak berubah. */
   const kertas=own.find(r=>r.manual);
@@ -11271,8 +11283,8 @@ function sertHitungSiswa(stu,results,exams){
   let ok=true,alasan='';
   if(!rows.length){ok=false;alasan='Belum ada ujian yang diselesaikan.';}
   else if(belum.length){ok=false;alasan=(kertas?'Nilai belum lengkap: ':'Masih ada ujian yang belum dikerjakan: ')+belum.join(', ')+'.';}
-  else if(pending){ok=false;alasan=pending+' mata pelajaran masih menunggu koreksi uraian oleh guru.';}
-  return {ok,alasan,rows,rata,pending,belum,selesai:byMapel.size,wajib:wajib.length};
+  else if(pending){ok=false;alasan=pending+' mata pelajaran masih menunggu koreksi uraian oleh guru: '+pendingNama+'. Buka Hasil Ujian, klik tombol koreksi (ikon pensil) pada mapel tersebut lalu simpan.';}
+  return {ok,alasan,rows,rata,pending,belum,ganda,selesai:byMapel.size,wajib:wajib.length};
 }
 
 function sertHTMLSiswa(info){
@@ -11494,6 +11506,39 @@ async function sertAmbilHasilSekolah(npsn){
     return snap.docs.map(d=>({id:d.id,...d.data(),mapel:canonicalMapel(d.data().mapel)}));
   }catch(e){return (D.rs||[]).map(r=>({...r,mapel:canonicalMapel(r.mapel)}));}
 }
+/* ---------- Mapel ganda: admin memilih nilai mana yang dihapus ---------- */
+function sertGandaModal(key,nama,ganda){
+  D._sertGanda={key:String(key),nama:nama||'-'};
+  const wkt=r=>{const t=Number(r.updatedAt||r.submittedAt||r.createdAt||r.timestamp||0);return Number.isFinite(t)&&t>0?new Date(t).toLocaleString('id-ID',{day:'numeric',month:'short',year:'numeric',hour:'2-digit',minute:'2-digit'}):'-';};
+  let h=`<div><div class="flex items-center justify-between mb-3"><h3 style="font-size:1.1rem"><i class="fas fa-clone mr-2" style="color:var(--pr)"></i>Mapel Ganda — ${escHasil(nama||'-')}</h3><button onclick="cMo()" style="background:none;border:none;font-size:1.3rem;cursor:pointer;color:var(--mt)">&times;</button></div>
+  <p style="font-size:.8rem;color:var(--mt);margin-bottom:12px">Ditemukan lebih dari satu data hasil untuk mapel berikut. Pilih nilai yang mau <b>dihapus</b>. Data yang dihapus tidak bisa dikembalikan. Setelah tidak ada yang ganda, sertifikat bisa dicetak.</p>`;
+  ganda.forEach(g=>{
+    h+=`<div style="border:1px solid var(--bd);border-radius:10px;padding:10px 12px;margin-bottom:10px"><div style="font-weight:800;margin-bottom:6px">${escHasil(g.mapel)}</div>`;
+    g.items.forEach(r=>{
+      const nilai=(()=>{try{return nilaiAkhirDenganRemedial(r);}catch(_e){return r.score;}})();
+      const st=(()=>{try{return statusHasilCetak(r);}catch(_e){return '-';}})();
+      const dipakai=g.dipakai&&g.dipakai.id===r.id;
+      h+=`<div class="flex items-center justify-between gap-2 flex-wrap" style="padding:7px 0;border-top:1px dashed var(--bd);font-size:.8rem"><div><b>Nilai ${Number.isFinite(Number(nilai))?String(nilai).replace('.',','):'-'}</b> · ${r.manual?'Kertas':'Digital'} · ${escHasil(st)}<br><span style="color:var(--mt)">${wkt(r)}${dipakai?' · <b style="color:var(--ok)">dipakai di sertifikat</b>':''}</span></div><button class="bt bt4 bts" onclick="sertHapusGanda('${String(r.id).replace(/'/g,"\\'")}')"><i class="fas fa-trash"></i> Hapus nilai ini</button></div>`;
+    });
+    h+=`</div>`;
+  });
+  h+=`<button class="bt bt3 w-full justify-center" onclick="cMo()">Tutup</button></div>`;
+  oMo(h);
+}
+async function sertHapusGanda(rid){
+  if(D.isPusat)return tt('Fitur ini khusus Admin Sekolah.','er');
+  const ctx=D._sertGanda||{};
+  if(!confirm('Hapus nilai ini secara permanen? Tindakan ini tidak bisa dibatalkan.'))return;
+  ld('Menghapus nilai...');
+  try{
+    const npsn=String(D.sch.npsn);
+    await rR(npsn).doc(rid).delete();
+    try{await dbMirrorNoop.collection('schools').doc(npsn).collection('results').doc(rid).delete();}catch(_e){}
+    D.rs=(D.rs||[]).filter(r=>r.id!==rid);
+    hd();cMo();tt('Nilai dihapus.');
+    if(ctx.key)await sertAdminSiswa(ctx.key);
+  }catch(e){hd();tt('Gagal menghapus: '+e.message,'er');}
+}
 async function sertAdminSiswa(nis){
   if(D.isPusat)return tt('Fitur ini khusus Admin Sekolah.','er');
   ld('Menyiapkan sertifikat...');
@@ -11502,6 +11547,7 @@ async function sertAdminSiswa(nis){
     const hasil=await sertAmbilHasilSekolah(npsn);
     const stu=(D.ss||[]).find(x=>String(x.nis||x.nisn||'').trim()===key)||hasil.find(r=>String(r.nis||r.nisn||'').trim()===key)||{};
     const st=sertHitungSiswa({...stu,nis:key},hasil,null);
+    if(st.ganda&&st.ganda.length){hd();return sertGandaModal(key,stu.nama,st.ganda);}
     if(!st.ok){hd();return tt(st.alasan,'er');}
     const html=sertHTMLSiswa({nama:stu.nama||'-',nis:key,kelas:stu.kelas||'-',rombel:stu.rombel||'-',sekolah:D.sch,rows:st.rows,rata:st.rata});
     hd();tt('Membuat sertifikat...','in');
@@ -11518,10 +11564,11 @@ async function sertAdminKelas(dariHasil){
     const npsn=D.sch.npsn;
     const hasil=await sertAmbilHasilSekolah(npsn);
     const siswa=(D.ss||[]).filter(s=>String(s.kelas)===String(f.kelas)&&String(s.rombel||'-')===String(f.rombel)).sort((a,b)=>String(a.nama).localeCompare(String(b.nama),'id'));
-    let html='',siap=0,lewat=[];
+    let html='',siap=0,lewat=[],gandaNama=[];
     siswa.forEach(s=>{
       const key=String(s.nis||s.nisn||'').trim();
       const st=sertHitungSiswa({...s,nis:key},hasil,null);
+      if(st.ganda&&st.ganda.length){gandaNama.push(s.nama);lewat.push(s.nama);return;}
       if(!st.ok){lewat.push(s.nama);return;}
       html+=sertHTMLSiswa({nama:s.nama,nis:key,kelas:s.kelas,rombel:s.rombel||'-',sekolah:D.sch,rows:st.rows,rata:st.rata});
       siap++;
@@ -11529,7 +11576,7 @@ async function sertAdminKelas(dariHasil){
     if(!siap){hd();return tt('Belum ada siswa yang nilainya selesai dikoreksi.','er');}
     hd();tt('Membuat '+siap+' sertifikat, mohon tunggu...','in');
     await sertCetakHalaman(html,'Sertifikat_ASAS_Kelas_'+String(f.kelas).replace(/[^a-z0-9_-]/gi,'_')+'_'+String(f.rombel).replace(/[^a-z0-9_-]/gi,'_')+'.pdf');
-    tt(siap+' sertifikat dibuat.'+(lewat.length?' '+lewat.length+' siswa dilewati (nilai belum lengkap/dikoreksi).':''));
+    tt(siap+' sertifikat dibuat.'+(lewat.length?' '+lewat.length+' siswa dilewati (nilai belum lengkap/dikoreksi).':'')+(gandaNama.length?' Mapel ganda, cetak per siswa untuk memilih nilai yang dihapus: '+gandaNama.join(', ')+'.':''));
   }catch(e){hd();tt('Gagal membuat sertifikat sekelas: '+e.message,'er');}
 }
 
