@@ -2350,6 +2350,8 @@ body #pH .home-marquee-item small{color:#b9c9ea!important;font-size:12px!importa
 <div id="tt" class="tt"></div>
 
 <div id="moO" class="mo" onclick="if(event.target===this)cMo()"><div class="mc" id="moC"></div></div>
+<audio id="bgmKoreksi" src="sedia-aku-sebelum-hujan.mp3" loop preload="none"></audio>
+<button id="bgmBtn" type="button" onclick="BGM_KOREKSI.toggle()" title="Nyalakan / matikan musik koreksi" style="display:none;position:fixed;right:14px;bottom:14px;z-index:1100;align-items:center;gap:6px;padding:8px 14px;border:0;border-radius:999px;background:rgba(30,41,59,.92);color:#fff;font-size:.78rem;font-weight:700;cursor:pointer;box-shadow:0 4px 14px rgba(0,0,0,.25)"></button>
 
 <div id="loO" class="lo"><div class="spn"></div><p style="font-weight:700;color:var(--mt)" id="loT">Memuat...</p></div>
 
@@ -3040,9 +3042,45 @@ function tt(m,t='ok'){const e=$('tt');e.textContent=m;e.className='tt tt-'+t+' o
 
 function go(id){if(id==='pH'&&STS_MODE){try{resetAdminMode(false);}catch(_e){STS_MODE=false;}}document.querySelectorAll('.pg').forEach(p=>p.classList.remove('on'));$(id).classList.add('on')}
 
-function oMo(h){$('moC').innerHTML=h;$('moO').classList.add('on')}
+/* ===== MUSIK LATAR KOREKSI =====
+   Hanya diputar di Login Admin Sekolah (guru), dan HANYA selama jendela koreksi terbuka.
+   Ditutup/pindah halaman/logout = berhenti; dibuka lagi = lanjut dari posisi terakhir.
+   File: sedia-aku-sebelum-hujan.mp3 (taruh sefolder dengan index.html). preload=none, jadi siswa tidak ikut mengunduh. */
+var BGM_KOREKSI={
+  muted:false, main:false, siap:false,
+  el:function(){return document.getElementById('bgmKoreksi');},
+  aktif:function(){return typeof D!=='undefined'&&D&&D.aIn&&!D.isPusat;},
+  btn:function(show){
+    var b=document.getElementById('bgmBtn');if(!b)return;
+    b.style.display=show?'flex':'none';
+    b.innerHTML=this.muted?'<i class="fas fa-volume-xmark"></i> Musik mati':'<i class="fas fa-music"></i> Musik nyala';
+  },
+  siapkan:function(){ /* buka kunci autoplay (iOS/Safari) saat guru masuk tab Hasil/Remedial */
+    var a=this.el(),self=this;if(!a||this.siap||!this.aktif())return;
+    try{a.muted=true;var p=a.play();
+      if(p&&p.then)p.then(function(){self.siap=true;if(!self.main){a.pause();a.currentTime=0;}a.muted=self.muted;}).catch(function(){a.muted=self.muted;});
+    }catch(_e){}
+  },
+  play:function(){
+    if(!this.aktif())return;var a=this.el();if(!a)return;
+    this.main=true;a.loop=true;a.volume=.35;a.muted=this.muted;
+    try{var p=a.play();if(p&&p.catch)p.catch(function(){});}catch(_e){}
+    this.btn(true);
+  },
+  stop:function(){
+    this.main=false;var a=this.el();
+    try{if(a&&!a.paused)a.pause();}catch(_e){}
+    this.btn(false);
+  },
+  toggle:function(){this.muted=!this.muted;var a=this.el();if(a)a.muted=this.muted;this.btn(true);}
+};
+document.addEventListener('click',function(e){
+  if(e.target&&e.target.closest&&e.target.closest('#navHasil,#navRemedial'))BGM_KOREKSI.siapkan();
+},true);
 
-function cMo(){$('moO').classList.remove('on')}
+function oMo(h){BGM_KOREKSI.stop();$('moC').innerHTML=h;$('moO').classList.add('on')}
+
+function cMo(){BGM_KOREKSI.stop();$('moO').classList.remove('on')}
 
 function canonicalMapel(v){
   const x=String(v??'').replace(/\s+/g,' ').trim();
@@ -4045,7 +4083,7 @@ async function logA(){
 
 
 
-function outA(e){if(e)e.preventDefault();clearUnsub();D.aIn=false;resetAdminMode(true);D.sch=null;D.isPusat=false;clearSchoolKeyOverrideCache();D.ex=[];D.rs=[];D.ss=[];D.remedialExams=[];D.remedialForm={kelas:'',rombel:'',mapel:'',sourceExamId:'',scheduleDate:'',studentNis:[],questionIds:[]};D.allSchools=[];D.allResults=[];$('navRemedial').style.display='none';go('pH');tt('Keluar','in')}
+function outA(e){if(e)e.preventDefault();BGM_KOREKSI.stop();clearUnsub();D.aIn=false;resetAdminMode(true);D.sch=null;D.isPusat=false;clearSchoolKeyOverrideCache();D.ex=[];D.rs=[];D.ss=[];D.remedialExams=[];D.remedialForm={kelas:'',rombel:'',mapel:'',sourceExamId:'',scheduleDate:'',studentNis:[],questionIds:[]};D.allSchools=[];D.allResults=[];$('navRemedial').style.display='none';go('pH');tt('Keluar','in')}
 
 
 
@@ -10546,7 +10584,7 @@ async function koreksiEssay(rid, npsn, mode='normal'){
  
   if(!pgArr.length && !esArr.length){ h+=`<p style="color:var(--mt);text-align:center;padding:12px">Tidak ada jawaban untuk dikoreksi.</p>`; } 
   h+=`<button class="bt bt1 w-full justify-center" onclick="simpanKoreksi('${rid}','${npsn}','${isRemedialCorrection?'remedial':'normal'}')"><i class="fas fa-save"></i> ${isRemedialCorrection?'Simpan Koreksi Uraian Remedial':'Simpan Koreksi'}</button></div>`; 
-  oMo(h); 
+  oMo(h); BGM_KOREKSI.play(); 
   pgArr.forEach((g,i)=>koreksiPgRefresh(i));
   /* Resolusi gambar uraian via blob cache (URL .json RTDB tidak bisa dimuat langsung oleh <img>) */ 
   document.querySelectorAll('#moC img[data-essay-src]').forEach(async im=>{ 
